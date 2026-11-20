@@ -1,0 +1,38 @@
+{
+  "kit_version": "1",
+  "course": { "id": "example", "title": "Example Library for .NET", "technology": "Example Library", "language": "csharp" },
+  "catalog": "catalog.md",
+  "sources_root": "_sources",
+  "freshness": { "kind": "nuget", "package": "Example.Library", "pinned": "2.4.0" },
+  "sources": {
+    "example": { "kind": "git", "url": "https://github.com/example/example-dotnet", "role": "primary" },
+    "deps/runtime-ext": { "kind": "git", "url": "https://github.com/dotnet/extensions", "dir": "deps/extensions", "role": "dependency",
+                          "sparse": ["src/Libraries/Microsoft.Extensions.AI.Abstractions"] },
+    "learn-docs": { "kind": "files", "dir": "learn-docs" }
+  },
+  "pin_sets": [
+    { "name": "2.4.0", "date": "2026-01-01",
+      "sources": {
+        "example": { "tag": "v2.4.0", "commit": "4cbf42e" },
+        "deps/runtime-ext": { "tag": "v10.11.0", "commit": "25f07af" }
+      } }
+  ],
+  "docs": [
+    { "kind": "learn", "base_url": "https://learn.microsoft.com/en-us/example/", "dir": "learn-docs",
+      "keep_zones": ["programming-language-csharp"] }
+  ],
+  "compile_check": {
+    "sdk": "auto", "target_framework": "auto", "project_sdk": "Microsoft.NET.Sdk",
+    "packages": { "Example.Library": "2.4.0" },
+    "nowarn": ["CS1998", "CS8321"],
+    "fence_langs": ["csharp", "cs"]
+  },
+  "hosts": ["github.com", "api.nuget.org", "learn.microsoft.com"],
+  "_notes": [
+    "A citation path is <source key>/<path inside the source>. Keys may contain '/', e.g. deps/runtime-ext.",
+    "pin_sets is ordered oldest first; the last one is current. prev/<key>/... reads the one before it.",
+    "'dir' is the folder under sources_root (git) or under the course (files); it defaults to the key.",
+    "'sparse' limits a large repository to the listed paths.",
+    "Add 'properties' to compile_check for extra MSBuild properties, and 'dotnet_candidates' for non-PATH SDK locations."
+  ]
+}

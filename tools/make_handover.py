@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Generate the handover prompt that starts a fresh conversation on a course. Run it only when the learner asks.
+
+  make_handover.py --kit-path "<kit folder as the learner's computer names it>"
+                   --course-path "<course folder as the learner's computer names it>" [--course DIR] [--note "..."]
+
+Writes <course>/HANDOVER.md and prints it. Everything in it comes from course.json, progress.md and syllabus.md at
+this moment, so it is always current; nothing is remembered from the conversation except the optional --note
+(use it for work in flight: a half-written lesson, a question waiting for an answer).
+The two paths are written as the learner gave them (for example D:\\repo\\course-kit), because the new conversation
+must ask for access to exactly those folders.
+"""
+import argparse
+import datetime as dt
+import re
+import sys
+from pathlib import Path
+
+from kit import KIT_VERSION, Course, read_norm
+
+
+def section(text, heading):
+    m = re.search(r"^## " + re.escape(heading) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--kit-path", required=True)
+    ap.add_argument("--course-path", required=True)
+    ap.add_argument("--course", default=None)
+    ap.add_argument("--note", default="")
+    a = ap.parse_args()
+    root = Path(a.course) if a.course else Path.cwd()
+    course = Course(root)
+    cfg = course.cfg
+    progress = read_norm(root / "progress.md")
+    nxt = re.search(r"^- Next: (.*)$", progress, flags=re.M)
+    nxt = nxt.group(1).strip() if nxt else "(not recorded; read progress.md)"
+    done = len(re.findall(r"^- \[x\] ", progress, flags=re.M))
+    syllabus = read_norm(root / "syllabus.md")
+    order = section(syllabus, "Delivery order") or "(see syllabus.md)"
+    approved = "approved" in section(progress, "Status").lower() or done > 0
+    pins = course.pins
+    pin_lines = []
+    for key, src in course.sources.items():
+        if src["kind"] == "git":
+            p = pins["sources"].get(key, {})
+            pin_lines.append(f"  - `{key}` ({src.get('role', 'dependency')}): {src['url']} at `{p.get('tag')}` ({p.get('commit')})")
+        else:
+            pin_lines.append(f"  - `{key}` (files): `{src.get('dir', key)}`")
+    fresh = cfg.get("freshness", {})
+    threads = section(progress, "Open threads")
+    out = f"""You are continuing a long-running course: "{cfg['course']['title']}". Lessons are delivered one at a time as Markdown files. The course's whole memory is in files on my computer; treat them as the source of truth and do not rely on anything else.
+
+Generated {dt.date.today().isoformat()} by make_handover.py (kit {KIT_VERSION}). State at that moment: {done} lesson(s) delivered; next is **{nxt}**.
+
+## 1. Folders (ask me once for access if they are not connected)
+- The kit: `{a.kit_path}` (rules and tools, shared by all courses)
+- The course: `{a.course_path}` (this course's memory, sources and lessons)
+
+## 2. Read before doing anything
+- `{a.kit_path}` → `TUTOR.md`, in full: the standing rules, the lesson format, the per-lesson pipeline, the patterns and diagram requirements.
+- `{a.kit_path}` → `LESSONS-LEARNED.md`: problems already solved; do not rediscover them.
+- `{a.course_path}` → `COURSE.md` (learner profile, scope, course-specific rules), `course.json` (sources, pins, packages, hosts), `syllabus.md` (delivery order and the entry of the next lesson), `progress.md` (decisions, known differences, workflow notes, open threads, the "Next:" line).
+- The catalog items of the next lesson: `python tools/coverage_check.py --list <lesson-id>` (run from the kit, with `--course`).
+- **Never open earlier lessons** (`lessons/`, `lesson-src/`). I have studied them. New lessons name what they build on by id and title from syllabus.md.
+
+## 3. Start of every turn
+Run `python "{a.kit_path}/tools/preflight.py" --course "{a.course_path}"` where the tools run. If it prints STOP, report the list to me and wait: allowing hosts, installing tools and granting folder access are my job, and you must not work around them. If the sources are missing (new or reset workspace), run `stage.py` first.
+
+## 4. What to do now
+{"Deliver the lesson named above, following TUTOR.md section 8 exactly, then record it with record_lesson.py." if approved else "Phase 0 is not finished: continue it per TUTOR.md section 7 and stop for my approval of the plan."}
+After that, each time I say **"Continue"**, deliver exactly ONE next lesson in the delivery order. When I say **"handover"**, run make_handover.py with the two paths above and give me its output.
+
+Delivery order:
+{order}
+
+## 5. Pins and sources (pin set `{pins['name']}`)
+{chr(10).join(pin_lines)}
+- Freshness: check {fresh.get('kind', 'the package feed')} `{fresh.get('package', '')}` each lesson (preflight does it). Pinned release: {fresh.get('pinned', pins['name'])}. If a newer release exists, stop and tell me.
+- Hosts the tools must reach: {', '.join(cfg.get('hosts', [])) or '(none listed)'}
+
+## 6. Non-negotiables (details in TUTOR.md)
+- Code is quoted verbatim from the pinned sources with `@@QUOTE`; anything else is compile-checked illustrative code with the exact label.
+- No web for the technology's content; the local mirrors are the sources. The package feed is the only exception.
+- Every pattern is taught where it appears, with the diagram levels of TUTOR.md section 9; `check_lesson.py` must pass before a lesson is delivered.
+- The deliverable is the lesson's `.md` file, complete in itself. Chat reply after each lesson: a short note only (coverage, new defects, what is next).
+"""
+    if threads:
+        out += f"\n## 7. Open threads (from progress.md)\n{threads}\n"
+    if a.note:
+        out += f"\n## 8. Work in flight\n{a.note}\n"
+    out += "\nStart now: read the files, run preflight, then do section 4.\n"
+    (root / "HANDOVER.md").write_text(out, encoding="utf-8", newline="\n")
+    sys.stdout.write(out)
+
+
+if __name__ == "__main__":
+    main()

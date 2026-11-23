@@ -40,7 +40,9 @@ def main():
     done = len(re.findall(r"^- \[x\] ", progress, flags=re.M))
     syllabus = read_norm(root / "syllabus.md")
     order = section(syllabus, "Delivery order") or "(see syllabus.md)"
-    approved = "approved" in section(progress, "Status").lower() or done > 0
+    # Check syllabus for approval status (has "Status: **Approved") or any lessons delivered
+    syllabus_status = section(syllabus, "Status") or ""
+    approved = ("approved" in syllabus_status.lower()) or (done > 0)
     pins = course.pins
     pin_lines = []
     for key, src in course.sources.items():
@@ -60,9 +62,9 @@ Generated {dt.date.today().isoformat()} by make_handover.py (kit {KIT_VERSION}).
 - The course: `{a.course_path}` (this course's memory, sources and lessons)
 
 ## 2. Read before doing anything
-- `{a.kit_path}` → `TUTOR.md`, in full: the standing rules, the lesson format, the per-lesson pipeline, the patterns and diagram requirements.
-- `{a.kit_path}` → `LESSONS-LEARNED.md`: problems already solved; do not rediscover them.
-- `{a.course_path}` → `COURSE.md` (learner profile, scope, course-specific rules), `course.json` (sources, pins, packages, hosts), `syllabus.md` (delivery order and the entry of the next lesson), `progress.md` (decisions, known differences, workflow notes, open threads, the "Next:" line).
+- `{a.kit_path}` -> `TUTOR.md`, in full: the standing rules, the lesson format, the per-lesson pipeline, the patterns and diagram requirements.
+- `{a.kit_path}` -> `LESSONS-LEARNED.md`: problems already solved; do not rediscover them.
+- `{a.course_path}` -> `COURSE.md` (learner profile, scope, course-specific rules), `course.json` (sources, pins, packages, hosts), `syllabus.md` (delivery order and the entry of the next lesson), `progress.md` (decisions, known differences, workflow notes, open threads, the "Next:" line).
 - The catalog items of the next lesson: `python tools/coverage_check.py --list <lesson-id>` (run from the kit, with `--course`).
 - **Never open earlier lessons** (`lessons/`, `lesson-src/`). I have studied them. New lessons name what they build on by id and title from syllabus.md.
 
@@ -93,7 +95,11 @@ Delivery order:
         out += f"\n## 8. Work in flight\n{a.note}\n"
     out += "\nStart now: read the files, run preflight, then do section 4.\n"
     (root / "HANDOVER.md").write_text(out, encoding="utf-8", newline="\n")
-    sys.stdout.write(out)
+    # Handle Windows console encoding
+    try:
+        sys.stdout.write(out)
+    except UnicodeEncodeError:
+        sys.stdout.buffer.write(out.encode('utf-8', errors='replace'))
 
 
 if __name__ == "__main__":

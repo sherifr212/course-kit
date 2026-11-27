@@ -12,10 +12,12 @@ Status: draft, not yet approved. (Replace with "Approved <date>" after the Phase
 
 ## Modules and lessons
 
-Each lesson entry has exactly these fields, because later lessons read them instead of reading the lesson:
+Group lessons under `## Module N · name` headings. Each lesson entry has exactly these fields, because later
+lessons and the tools read them instead of reading the lesson:
 
 **L00 · Title** — core | deep | survey
 - Objectives: what the learner can explain or do afterwards (this is the record of what they know).
-- Prerequisites: lesson ids.
+- Prerequisites: lesson ids, or none.
 - Primary sources: citation paths of the files the lesson is built on.
-- Catalog duties: OWN ids, USE ids (must agree with catalog.md headings).
+- Catalog duties: OWN B01, D02; USE E01 (machine-read: `none` for an empty side; must agree with the
+  catalog.md headings, which `coverage_check.py` checks)

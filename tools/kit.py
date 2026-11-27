@@ -76,21 +76,24 @@ class Course:
                 return key, path[len(key) + 1:], prev
         raise ValueError(f"unknown source prefix in {cited!r}; known: {sorted(self.sources)}")
 
-    def tag_for(self, key, prev=False):
+    def ref_for(self, key, prev=False):
+        """The git ref a source is read at: the pin's tag, or its full commit when the repository has no tag for it."""
         pins = self.prev_pins if prev else self.pins
         if pins is None:
             raise ValueError("there is no previous pin set")
         pin = pins["sources"].get(key)
         if pin is None:
             raise ValueError(f"source {key!r} has no pin in pin set {pins['name']}")
-        return pin["tag"]
+        return pin_ref(pin)
+
+    tag_for = ref_for  # kit 1.x name
 
     def read_source(self, cited):
         """Bytes of a cited file at its pin."""
         key, rel, prev = self.split(cited)
         src = self.sources[key]
         if src["kind"] == "git":
-            r = subprocess.run(["git", "-C", str(self.source_dir(key)), "show", f"{self.tag_for(key, prev)}:{rel}"],
+            r = subprocess.run(["git", "-C", str(self.source_dir(key)), "show", f"{self.ref_for(key, prev)}:{rel}"],
                                capture_output=True)
             if r.returncode != 0:
                 raise FileNotFoundError(f"{cited}: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
@@ -114,6 +117,24 @@ class Course:
         """Regex alternation of source keys, longest first, for citation patterns."""
         import re
         return "|".join(re.escape(k) for k in sorted(self.sources, key=len, reverse=True))
+
+
+def pin_ref(pin):
+    """A pin names a tag (preferred) and its commit, or only a full 40-character commit. Never a branch."""
+    return pin.get("tag") or pin.get("commit", "")
+
+
+def pin_rev(pin):
+    """rev-parse argument that resolves a pin to its commit."""
+    return (f"refs/tags/{pin['tag']}" if pin.get("tag") else pin.get("commit", "")) + "^{commit}"
+
+
+def working_tree(d):
+    """(HEAD commit, list of local changes) of a source clone. Files a model reads or greps come from here, so it
+    must sit at the pin and be clean; the tools themselves read with git show and are not affected."""
+    head = run(["git", "-C", str(d), "rev-parse", "-q", "--verify", "HEAD^{commit}"]).stdout.strip()
+    status = run(["git", "-C", str(d), "status", "--porcelain"]).stdout.splitlines()
+    return head, [s for s in status if s.strip()]
 
 
 def find_tool(name, extra=()):

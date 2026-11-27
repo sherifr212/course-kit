@@ -15,7 +15,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from kit import Course, find_tool, pop_course_arg, run
+from kit import Course, find_tool, pin_ref, pin_rev, pop_course_arg, run, working_tree
 
 rows = []
 
@@ -65,10 +65,18 @@ def main():
         if src["kind"] == "git":
             pin = course.pins["sources"].get(key, {})
             d = course.source_dir(key)
-            got = run(["git", "-C", str(d), "rev-parse", f"refs/tags/{pin.get('tag')}^{{commit}}"]).stdout.strip() if git and d.exists() else ""
+            got = run(["git", "-C", str(d), "rev-parse", "-q", "--verify", pin_rev(pin)]).stdout.strip() if git and pin and d.exists() else ""
             want = pin.get("commit", "")
             ok = bool(got) and (not want or got.startswith(want) or want.startswith(got))
-            row(f"source {key}", ok, f"{pin.get('tag')} {got[:7]}" if ok else f"want {pin.get('tag')} {want}, found {got[:7] or 'nothing'}", "run stage.py")
+            row(f"source {key}", ok, f"{pin_ref(pin)} {got[:7]}" if ok else f"want {pin_ref(pin)} {want}, found {got[:7] or 'nothing'}", "run stage.py")
+            if ok:
+                head, changes = working_tree(d)
+                if changes:
+                    row(f"working tree {key}", False, f"{len(changes)} local change(s)",
+                        f"files under {d} were changed; look with git -C \"{d}\" status, undo the changes, then run stage.py")
+                else:
+                    row(f"working tree {key}", head == got, f"at the pin {got[:7]}" if head == got else f"at {head[:7]}, not the pin {got[:7]}",
+                        "run stage.py (it checks the working tree out at the pin)")
         else:
             base = (course.root / src.get("dir", key)) if src.get("in_course", True) else course.source_dir(key)
             row(f"files {key}", base.exists() and any(base.iterdir()), str(base), "run stage.py, or connect the folder")

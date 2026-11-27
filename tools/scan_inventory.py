@@ -77,7 +77,7 @@ def main():
     md = ["# Inventory scan", "", f"Pin set {course.pins['name']}. Raw matches for building catalog.md; see the tool's help for what each group means.", ""]
     total = 0
     for key in keys:
-        d, tag = course.source_dir(key), course.tag_for(key)
+        d, tag = course.source_dir(key), course.ref_for(key)
         md += [f"## Source `{key}` at `{tag}`", ""]
         for title, prefilter, pattern in SCANS:
             # git grep narrows with a portable POSIX pattern; Python applies the exact pattern.

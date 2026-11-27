@@ -58,7 +58,7 @@ def main():
     for key, src in course.sources.items():
         if src["kind"] == "git":
             p = pins["sources"].get(key, {})
-            pin_lines.append(f"  - `{key}` ({src.get('role', 'dependency')}): {src['url']} at `{p.get('tag')}` ({p.get('commit')})")
+            pin_lines.append(f"  - `{key}` ({src.get('role', 'dependency')}): {src['url']} at `{p.get('tag') or 'commit'}` ({p.get('commit')})")
         else:
             pin_lines.append(f"  - `{key}` (files): `{src.get('dir', key)}`")
     fresh = cfg.get("freshness", {})
@@ -76,13 +76,14 @@ Generated {dt.date.today().isoformat()} by make_handover.py (kit {KIT_VERSION}).
 - `{a.kit_path}` -> `LESSONS-LEARNED.md`: problems already solved; do not rediscover them.
 - `{a.course_path}` -> `COURSE.md` (learner profile, scope, course-specific rules), `course.json` (sources, pins, packages, hosts), `syllabus.md` (delivery order and the entry of the next lesson), `progress.md` (decisions, known differences, workflow notes, open threads, the "Next:" line).
 - The catalog items of the next lesson: `python tools/coverage_check.py --list <lesson-id>` (run from the kit, with `--course`).
-- **Never open earlier lessons** (`lessons/`, `lesson-src/`). I have studied them. New lessons name what they build on by id and title from syllabus.md.
+- **Never open earlier lessons** (`lessons/`, `lesson-src/`). I have studied them. New lessons name what they build on by id and title from syllabus.md. The one exception: a draft of the lesson named above (`lesson-src/<its id>-*.src.md`, `<its id>.record.json`) left by an interrupted turn; read it and decide whether to continue or replace it.
+- Batch independent reads: open these files, and run the `--list` and preflight, in one step rather than one after another.
 
 ## 3. Start of every turn
 Run `python "{a.kit_path}/tools/preflight.py" --course "{a.course_path}"` where the tools run. If it prints STOP, report the list to me and wait: allowing hosts, installing tools and granting folder access are my job, and you must not work around them. If the sources are missing (new or reset workspace), run `stage.py` first.
 
 ## 4. What to do now
-{"Deliver the lesson named above, following TUTOR.md section 8 exactly, then record it with record_lesson.py." if approved else "Phase 0 is not finished: continue it per TUTOR.md section 7 and stop for my approval of the plan."}
+{"Deliver the lesson named above, following TUTOR.md section 8 exactly: start from new_lesson.py's skeleton, pass check_lesson.py, then record it with record_lesson.py." if approved else "Phase 0 is not finished: continue it per TUTOR.md section 7 and stop for my approval of the plan."}
 After that, each time I say **"Continue"**, deliver exactly ONE next lesson in the delivery order. When I say **"handover"**, run make_handover.py with the two paths above and give me its output.
 
 Delivery order:
@@ -94,7 +95,8 @@ Delivery order:
 - Hosts the tools must reach: {', '.join(cfg.get('hosts', [])) or '(none listed)'}
 
 ## 6. Non-negotiables (details in TUTOR.md)
-- Code is quoted verbatim from the pinned sources with `@@QUOTE`; anything else is compile-checked illustrative code with the exact label.
+- Code is quoted verbatim from the pinned sources with `@@QUOTE`; anything else is compile-checked illustrative code with the exact label. Every citation's sentence names, in backticks, a member that occurs in the cited lines.
+- Never edit files under `_sources/`; they are checked out at the pins, and preflight stops if they move or change.
 - No web for the technology's content; the local mirrors are the sources. The package feed is the only exception.
 - Every pattern is taught where it appears, with the diagram levels of TUTOR.md section 9; `check_lesson.py` must pass before a lesson is delivered.
 - The deliverable is the lesson's `.md` file, complete in itself. Chat reply after each lesson: a short note only (coverage, new defects, what is next).

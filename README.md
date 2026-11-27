@@ -45,14 +45,15 @@ run without arguments.
 | `new_course.py` | Create a course folder from the templates |
 | `discover.py` | Find packages, the version to teach, commit-verified tags, and dependencies; writes the plan drafts |
 | `fetch_learn_docs.py` | Mirror a Microsoft Learn docset as Markdown, filtered to one language; resumable |
-| `stage.py` | Clone the pinned sources, mirror docs, generate the compile-check project, prove a build |
-| `preflight.py` | Start-of-turn check: tools, hosts, sources, files, and whether a newer release exists |
+| `stage.py` | Clone the pinned sources and check their working trees out at the pins, mirror docs, generate the compile-check project, prove a build |
+| `preflight.py` | Start-of-turn check: tools, hosts, sources and their working trees, files, and whether a newer release exists |
 | `scan_inventory.py` | Scan the source for builders, decorators, options objects and other constructs, as raw material for the catalog |
-| `lesson_quotes.py` | Expand `@@QUOTE` markers and verify every quoted block and line reference against the pinned source |
+| `new_lesson.py` | Write a lesson's source skeleton from the syllabus, catalog and pins, with `@@TODO` where the tutor writes |
+| `lesson_quotes.py` | Expand `@@QUOTE` markers (refusing unfinished or malformed sources) and verify every quoted block and line reference against the pinned source, including that each citation's sentence names a member found in the cited lines |
 | `compile_check.py` | Build (and optionally run) each illustrative snippet against the pinned packages |
-| `coverage_check.py` | Check a lesson against the catalog items assigned to it |
+| `coverage_check.py` | Check a lesson against the catalog items assigned to it, and the syllabus duties against the catalog |
 | `check_diagrams.py` | Lint every Mermaid diagram and render it with the Mermaid CLI |
-| `check_lesson.py` | Run all checks on a lesson and record the result |
+| `check_lesson.py` | Run all checks on a lesson (structure, Practice numbering, template parts of owned items, quotes, compile, coverage, diagrams) and record the result |
 | `record_lesson.py` | Update progress, glossary and catalog after a checked lesson |
 | `make_handover.py` | Generate the prompt for a fresh conversation, on request |
 | `selftest.py` | Offline test of the kit against a small generated fixture |

@@ -5,8 +5,10 @@
   (--no-mmdc lints diagrams without rendering them; for the kit's self-test only, never for a real lesson)
 
 Runs, in order, and prints each tool's summary line:
-  1. structure      header, pin line, "Builds on:", practice answers, "Verified against", no leftover markers,
-                    referenced media files exist, no fenced block without a role
+  1. structure      header, pin line, "Builds on:", "Verified against", no leftover markers, referenced media files
+                    exist; Practice: 2–4 exercises numbered 1..n and answers numbered the same, in a <details> block;
+                    every part of the template of each owned catalog item (TUTOR.md §9.3/9.4/9.6/9.7) present as a
+                    heading or bold run-in label
   2. lesson_quotes  verify: 0 failed, 0 unresolved, 0 forbidden forms (review the inline claims it lists yourself)
   3. compile_check  0 failed (--run also runs the blocks marked "and run" and prints their output)
   4. coverage_check COVERAGE: OK
@@ -23,9 +25,55 @@ import subprocess
 import sys
 from pathlib import Path
 
+from coverage_check import TEMPLATES, load, template_of
 from kit import Course, pop_course_arg, read_norm
 
 HERE = Path(__file__).resolve().parent
+
+
+def practice(text):
+    """Problems with the Practice section: exercises 1..n (2 to 4), answers numbered the same."""
+    m = re.search(r"^(#{2,3}) [^\n]*\bPractice\b[^\n]*$", text, flags=re.M | re.I)
+    if not m:
+        return ["no Practice section (a heading that contains 'Practice')"]
+    rest = text[m.end():]
+    end = re.search(r"^#{2,%d} |^---\s*$" % len(m.group(1)), rest, flags=re.M)
+    body = re.sub(r"^```.*?^```", "", rest[:end.start()] if end else rest, flags=re.M | re.S)
+    if "<details>" not in body:
+        return ["the Practice section has no <details><summary>Answers</summary> block"]
+    asked, answered = body.split("<details>", 1)
+    num = re.compile(r"^(?:\*\*)?(\d+)[.)]", flags=re.M)
+    q, a = [int(x) for x in num.findall(asked)], [int(x) for x in num.findall(answered)]
+    errs = []
+    if q != list(range(1, len(q) + 1)):
+        errs.append(f"exercises must be numbered 1..n at the start of a line; found {q or 'none'}")
+    if not 2 <= len(q) <= 4:
+        errs.append(f"Practice needs 2–4 exercises; found {len(q)}")
+    if a != q:
+        errs.append(f"answers are numbered {a or 'none'}, exercises {q or 'none'}: one answer per exercise, same order")
+    return errs
+
+
+def template_parts(course, lid, text):
+    """Missing template parts for the items this lesson owns."""
+    items, _ = load(course)
+    owned = [i for i, _, ls in items if ls and ls[0] == lid]
+    labels = [m.group(1) or m.group(2) for m in re.finditer(r"^(?:#{2,5} (.+)|\*\*([^*\n]+)\*\*)", text, flags=re.M)]
+    labels = [s.lower() for s in labels if s]
+    need = {}
+    for i in owned:
+        k = template_of(i)
+        if k:
+            for part in TEMPLATES[k][1]:
+                need.setdefault(part, []).append(i)
+    errs = []
+    for part, ids in need.items():
+        have = sum(1 for s in labels if part.lower() in s)
+        if have < len(ids):
+            kinds = sorted({TEMPLATES[template_of(i)][0] for i in ids})
+            errs.append(f"'{part}' appears as a heading or bold label {have} time(s); the owned item(s) {', '.join(ids)} "
+                        f"need it {len(ids)} time(s) ({'; '.join(kinds)})")
+    return errs
 
 
 def structure(course, lid, path, text):
@@ -37,12 +85,15 @@ def structure(course, lid, path, text):
     if not re.search(r"^> .*Pins:", head, flags=re.M):
         errs.append("the header blockquote needs a 'Pins:' line naming the tags and commits")
     for key, pin in course.pins["sources"].items():
-        if course.sources.get(key, {}).get("role") == "primary" and pin["tag"] not in head:
-            errs.append(f"the pin line does not name the primary source tag {pin['tag']}")
+        name = pin.get("tag") or pin.get("commit", "")[:7]
+        if course.sources.get(key, {}).get("role") == "primary" and name not in head:
+            errs.append(f"the pin line does not name the primary source's {'tag' if pin.get('tag') else 'commit'} {name}")
     if "**Builds on:**" not in head:
         errs.append("no '**Builds on:**' line under the header (write 'none' for the first lesson)")
     if "<summary>Answers</summary>" not in text:
         errs.append("practice answers must be in <details><summary>Answers</summary>")
+    errs += practice(text)
+    errs += template_parts(course, lid, text)
     if not re.search(r"^#{2,3} Verified against\s*$", text, flags=re.M):
         errs.append("no 'Verified against' section")
     if "@@QUOTE" in text or re.search(r"^@@\w+", text, flags=re.M):

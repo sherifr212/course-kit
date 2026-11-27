@@ -33,6 +33,7 @@
     "pin_sets is ordered oldest first; the last one is current. prev/<key>/... reads the one before it.",
     "'dir' is the folder under sources_root (git) or under the course (files); it defaults to the key.",
     "'sparse' limits a large repository to the listed paths.",
+    "A pin is a tag and its commit. For a repository with no tag for the release, give only the full 40-character commit: { \"commit\": \"<40 hex>\" }. A branch is never a pin.",
     "Add 'properties' to compile_check for extra MSBuild properties, and 'dotnet_candidates' for non-PATH SDK locations."
   ]
 }

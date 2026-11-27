@@ -4,7 +4,8 @@ Every problem met while running courses with this method, how it was fixed, and 
 means a tool fails when the rule is broken; "Rule" means it is an instruction in `TUTOR.md` that the tutor must
 follow. Add new entries at the end of the right section with the date and the course they came from.
 
-Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
+Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course. Entries marked "kit 2.0.0" come from a
+review of a later course run with another model, in which every check passed and the lessons were still poor.
 
 ## Q — Quotes and citations
 
@@ -20,6 +21,8 @@ Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
 | Q8 | A fenced block showing a program's output failed verification because it had no citation. | Report output in prose. | Fixed in the tool: a block whose paragraph says "Run output" is accepted and counted. |
 | Q9 | "line N" written about a line of an illustrative program resolved to a source file. | Name the statement instead of its line number. | Rule (TUTOR §8.2). |
 | Q10 | Code was retyped from memory and differed from the source. | Copy from tool output only. | Enforced: byte-for-byte verification. |
+| Q11 | (kit 2.0.0) Checks proved only that quotes matched and references resolved; a reference could point at lines that had nothing to do with its sentence, and the rule to read the claim list was skipped. | Name the member a citation is about. | Enforced: the citing sentence must name an identifier in backticks that occurs in the cited lines (UNANCHORED, ANCHOR MISMATCH). A self-attested review file was rejected: the step it would gate is the one that was skipped. |
+| Q12 | (kit 2.0.0) An open range ("lines 40–", "line 40 onwards") was read as a single line and passed. | Give both ends. | Enforced: `[OPEN RANGE]`. |
 
 ## D — Diagrams
 
@@ -61,6 +64,8 @@ Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
 | S7 | A Python package index was blocked, so a pip dependency couldn't be installed. | — | The tools use the standard library only. |
 | S8 | An interrupted turn left an unverified draft of the current lesson in the workspace. | Check for stale drafts before writing. | Rule: at the start of a turn, look in `lesson-src/` for a draft of the lesson "Next:" names and decide explicitly whether to continue or replace it. |
 | S9 | Different conversations assumed different folder access and asked again for folders already refused. | — | The handover names the two folders needed; course-specific access decisions go in `COURSE.md`. |
+| S11 | (kit 2.0.0) `stage.py` fetched a new pin's tag but left the working tree at the old one, and nothing checked the tree for edits. The tools were right (`git show`), but a model that opened or searched files under `_sources/` read another release. | — | Enforced: `stage.py` checks every tree out at its pin and refuses to discard local changes; `preflight.py` STOPs when a tree is off its pin or changed. |
+| S12 | (kit 2.0.0) A repository with no tag for the release could not be pinned, and tracking a branch was proposed. | Pin the full commit. | `stage.py` accepts a pin with only a 40-character commit; a branch is never a pin (TUTOR §3.2). |
 | S10 | (2026-11, kit 1.0.1) With `mmdc` missing but `npx` present, `preflight.py` asked npx to fetch the Mermaid CLI; it hung past its 30 s limit and preflight crashed with a traceback instead of printing STOP. Had it worked, it would have reported ok for a setup `check_diagrams.py` refuses. | Look up `mmdc` the same way `check_diagrams.py` does. | Enforced: the self-test fails if preflight prints a traceback. |
 
 ## P — Process and content
@@ -77,4 +82,9 @@ Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
 | P8 | Starting a fresh conversation needed a hand-written prompt each time. | — | `make_handover.py`, on request. |
 | P9 | Chat replies repeated the lesson. | — | Rule: a short note only (coverage, new defects, what is next). |
 | P10 | Several lessons were produced in one turn and checks were skipped. | — | Enforced: `record_lesson.py` records only the lesson "Next:" names, and only with a passing check file. |
+| P12 | (kit 2.0.0) Lessons skipped parts of the item templates (identity card, permutation matrix, member coverage table…), and practice answers did not match their exercises. | — | Enforced: `check_lesson.py` requires each template part of an owned item as a heading or bold label, and Practice numbered 1..n (2–4) with answers numbered the same. |
+| P13 | (kit 2.0.0) Lessons were written from a blank page, and headers, pins, markers and sections drifted from the format. | Start from a skeleton. | `new_lesson.py` writes the source with everything the tools know filled in; `expand` refuses a source with a `@@TODO` left, a quote in a list, or a quote whose citation names another range. Rule (TUTOR §8.3 step 4): fill it with targeted edits. |
+| P14 | (kit 2.0.0) The syllabus's catalog duties and the catalog headings disagreed, so a lesson was planned with one set of items and checked against another. | — | Enforced: `coverage_check.py` checks the syllabus `Catalog duties: OWN …; USE …` line per lesson and in `--summary`. |
+| P15 | (kit 2.0.0) The rules contradicted each other: the handover forbade opening `lesson-src/` while S8 asks for the current draft to be checked; preflight was required "every turn", including Phase 0 before `course.json` exists. | — | Rule: only the current lesson's own draft may be opened (TUTOR §4, handover); preflight runs once Phase 0 has staged the course. |
+| P16 | (kit 2.0.0) Independent reads were made one tool call at a time, which made long sessions slow. | Batch them. | Rule (TUTOR §7, "Working efficiently"; handover). |
 | P11 | (2026-11, kit 1.0.1) A handover written after the plan was approved but before the first lesson told the new conversation to redo Phase 0: `make_handover.py` looked for a `## Status` heading the syllabus doesn't have, and the draft line "not yet approved" contains the word "approved". | The status must begin with "Approved". | Enforced: `make_handover.py` reads the `Status:` line; the self-test covers draft and approved. Rule: TUTOR §7 step 8 sets the line. |

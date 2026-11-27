@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from kit import Course, Stop, find_tool, pop_course_arg, run
+from kit import Course, Stop, find_tool, pin_ref, pin_rev, pop_course_arg, run, working_tree
 
 rows = []
 
@@ -33,25 +33,41 @@ def git(*args, cwd=None, timeout=1800):
     return run(["git", *args], cwd=cwd, timeout=timeout)
 
 
-def has_tag(d, tag):
-    return git("-C", str(d), "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}").returncode == 0
+def resolve(d, pin):
+    return git("-C", str(d), "rev-parse", "-q", "--verify", pin_rev(pin)).stdout.strip()
 
 
-def clone(course, key, src, tag):
+def clone(course, key, src, pin):
     d = course.source_dir(key)
-    if (d / ".git").exists() and has_tag(d, tag):
+    if (d / ".git").exists() and resolve(d, pin):
         return
+    tag, commit = pin.get("tag"), pin.get("commit", "")
+    if not tag and not re.fullmatch(r"[0-9a-f]{40}", commit):
+        row(f"source {key}", False, "a pin without a tag must give the full 40-character commit (a branch is not a pin)")
+        return
+    sparse = src.get("sparse") or []
+    sparse = sparse if isinstance(sparse, list) else [sparse]
     if (d / ".git").exists():
-        r = git("-C", str(d), "fetch", "-q", "--depth", "1", "origin", "tag", tag)
-    else:
+        r = git("-C", str(d), "fetch", "-q", "--depth", "1", "origin", *(["tag", tag] if tag else [commit]))
+    elif tag:
         d.parent.mkdir(parents=True, exist_ok=True)
         cmd = ["clone", "-q", "--depth", "1", "--branch", tag, "-c", "core.longpaths=true", "-c", "core.autocrlf=false"]
-        if src.get("sparse"):
+        if sparse:
             cmd += ["--filter=blob:none", "--sparse"]
         r = git(*cmd, src["url"], str(d))
-        if r.returncode == 0 and src.get("sparse"):
-            sparse = src["sparse"] if isinstance(src["sparse"], list) else [src["sparse"]]
+        if r.returncode == 0 and sparse:
             r = git("-C", str(d), "sparse-checkout", "set", *sparse)
+    else:
+        # no tag: fetch the one commit (GitHub and most hosts serve a commit by its full id)
+        d.mkdir(parents=True, exist_ok=True)
+        r = git("-C", str(d), "init", "-q")
+        for args in (("config", "core.longpaths", "true"), ("config", "core.autocrlf", "false"),
+                     ("remote", "add", "origin", src["url"]), ("fetch", "-q", "--depth", "1", "origin", commit),
+                     ("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD"),
+                     *([("sparse-checkout", "set", *sparse)] if sparse else [])):
+            if r.returncode != 0:
+                break
+            r = git("-C", str(d), *args)
     if r.returncode != 0:
         err = r.stderr.strip()[:300]
         if re.search(r"Could not resolve host|unable to access|Connection|403|407|timed out", err):
@@ -73,13 +89,37 @@ def stage_sources(course):
                 if idx == len(course.pin_sets) - 1:
                     row(f"source {key}", False, f"no pin in the current pin set {pins['name']}")
                 continue
-            clone(course, key, src, pin["tag"])
+            clone(course, key, src, pin)
             d = course.source_dir(key)
-            got = git("-C", str(d), "rev-parse", f"refs/tags/{pin['tag']}^{{commit}}").stdout.strip()
+            got = resolve(d, pin) if (d / ".git").exists() else ""
             want = pin.get("commit", "")
             ok = bool(got) and (not want or got.startswith(want) or want.startswith(got))
             label = f"source {key}" + ("" if idx == len(course.pin_sets) - 1 else f" (pins {pins['name']})")
-            row(label, ok, f"{pin['tag']} {got[:7]}" if ok else f"want {pin['tag']} at {want}, got {got[:7] or 'nothing'}")
+            row(label, ok, f"{pin_ref(pin)} {got[:7]}" if ok else f"want {pin_ref(pin)} at {want}, got {got[:7] or 'nothing'}")
+        checkout_pin(course, key)
+
+
+def checkout_pin(course, key):
+    """Put the working tree at the current pin, so files read or grepped from _sources/ are the taught release.
+    Never discards local changes: those are reported for the learner to resolve."""
+    pin, d = course.pins["sources"].get(key), course.source_dir(key)
+    if not pin or not (d / ".git").exists():
+        return
+    want = resolve(d, pin)
+    if not want:
+        return
+    head, changes = working_tree(d)
+    if changes:
+        row(f"working tree {key}", False, f"{len(changes)} local change(s) in {d}; stage.py does not discard them. "
+            f"Look with: git -C \"{d}\" status. Undo them, or delete the folder, then run stage.py again")
+        return
+    if head != want:
+        r = git("-C", str(d), "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", want)
+        if r.returncode != 0:
+            row(f"working tree {key}", False, f"checkout of {pin_ref(pin)} failed: {r.stderr.strip()[:200]}")
+            return
+        head, _ = working_tree(d)
+    row(f"working tree {key}", head == want, f"checked out at {pin_ref(pin)} {want[:7]}")
 
 
 def stage_docs(course):
@@ -108,7 +148,7 @@ def resolve_sdk(course):
         primary = next((k for k, s in course.sources.items() if s.get("role") == "primary" and s["kind"] == "git"), None)
         sdk = ""
         if primary:
-            d, tag = course.source_dir(primary), course.tag_for(primary)
+            d, tag = course.source_dir(primary), course.ref_for(primary)
             files = git("-C", str(d), "ls-tree", "-r", "--name-only", tag).stdout.splitlines()
             for f in sorted((f for f in files if f.rsplit("/", 1)[-1] == "global.json"), key=lambda f: f.count("/")):
                 try:

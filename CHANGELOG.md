@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.0.0 — 2026-11-27
+
+The checks now test what a lesson says, not only where its citations point. From a review of a course run in which
+every check passed and the lessons were poor (LESSONS-LEARNED Q11–Q12, S11–S12, P12–P16).
+
+- Sources are checked out at their pins. `stage.py` puts every working tree at the current pin and refuses to
+  discard local changes; `preflight.py` STOPs when a tree is off its pin or changed. A pin may be a full commit
+  without a tag; a branch never is.
+- `lesson_quotes.py verify`: the sentence that cites a quote or a line reference must name, in backticks, an
+  identifier that occurs in the cited lines (UNANCHORED, ANCHOR MISMATCH); open ranges are rejected.
+- `lesson_quotes.py expand` refuses, writing nothing, a source with a `@@TODO`, a quote in a list, or a quote whose
+  paragraph does not end with the citation of exactly that range.
+- New `new_lesson.py <ID>`: the lesson source skeleton from syllabus, catalog and pins; refuses to overwrite a draft
+  without `--force`.
+- `check_lesson.py`: Practice must have 2–4 exercises numbered 1..n with answers numbered the same; every template
+  part of an owned item (§9.3 builders, §9.4 decorators, §9.6 patterns, §9.7 options) must appear as a heading or
+  bold label.
+- `coverage_check.py`: the syllabus `Catalog duties: OWN …; USE …` line must agree with the catalog, per lesson and
+  in `--summary` (which also lists catalog lessons missing from the syllabus).
+- `TUTOR.md`: the rules above; preflight runs once Phase 0 has staged the course; the current lesson's draft is the
+  one `lesson-src/` file that may be opened; a "Working efficiently" rule to batch independent reads. The handover
+  says the same.
+- `selftest.py`: 38 steps (22 new); `--keep` leaves the fixture for inspection.
+
+### Upgrading a course from 1.x
+
+1. In `syllabus.md`, give every lesson entry the line `- Catalog duties: OWN <ids or none>; USE <ids or none>`, and
+   put lessons under `## Module N · name` headings (used by `new_lesson.py`). Then run
+   `coverage_check.py --summary` until it passes.
+2. Run `stage.py` once. It checks the working trees out at the pins; if it reports local changes under `_sources/`,
+   look at them, undo them (or delete the folder) and run it again.
+3. Lessons still to be written follow the new rules. Delivered lessons are not re-checked, except when
+   `COURSE_PINS=<old>` re-verifies them for an upgrade lesson; they may then report UNANCHORED citations, which
+   say nothing about whether those lessons are correct at their pins.
+
 ## 1.0.1 — 2026-11-27
 
 - `make_handover.py`: the plan counts as approved when the `Status:` line of `syllabus.md` begins with "Approved".

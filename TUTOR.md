@@ -4,8 +4,9 @@ These rules apply to every course built with this kit. A course adds its own fac
 `COURSE.md` (learner profile, scope, course-specific rules), `course.json` (sources, pins, packages, hosts) and
 `syllabus.md`. Where `COURSE.md` and this file disagree, `COURSE.md` wins for that course.
 
-At the start of EVERY turn read this file, the course's `COURSE.md`, `syllabus.md` and `progress.md`, then run
-`preflight.py`. These files are the memory of the course. Do not rely on recalling earlier turns.
+At the start of EVERY turn read this file, the course's `COURSE.md`, `syllabus.md` and `progress.md`, then, once
+Phase 0 has staged the course (§7, step 5), run `preflight.py`; before that there is no `course.json` to check and
+Phase 0 itself is the work. These files are the memory of the course. Do not rely on recalling earlier turns.
 
 ## 1. Goal
 
@@ -29,8 +30,11 @@ Every source of a course is listed in `course.json` under `sources`, with a shor
 1. **Ground truth.** The technology's own source at the pinned tag decides API shape and behaviour. Documentation
    gives intent, concepts and official diagrams. When they disagree, source wins; say so explicitly, cite both, and
    record the difference in `progress.md` under "Known docs-vs-source differences".
-2. **Pinned, released code only.** Read released code with `git show <tag>:<path>` (the tools do this). `main` may
-   hold unreleased changes; teach the released API and flag anything main-only.
+2. **Pinned, released code only.** The tools read with `git show <tag>:<path>`. `stage.py` also checks the working
+   tree of every source out at its pin, so a file you open or search under `_sources/` is the taught release, and
+   `preflight.py` STOPs when a tree has moved off its pin or has local changes. Never edit files under `_sources/`.
+   `main` may hold unreleased changes; teach the released API and flag anything main-only. A pin names a tag and its
+   commit; for a repository with no tag for the release, the full 40-character commit alone. A branch is never a pin.
 3. **One language.** A course teaches one language (`course.json` → `course.language`). Docs mirrors are filtered to
    it. Never read the folders or pages of other languages (`_other-languages/`, other-language folders of a repo).
 4. **No web for the technology's content.** Everything is read from the local sources. The only standing exception
@@ -82,7 +86,9 @@ enough. A new lesson does three things with it:
    material should *amplify* the old: it names what they already know in a new frame, and does not repeat it.
 
 Facts that earlier lessons got wrong are recorded in `progress.md` (differences, defects, open threads), and that is
-the only place a new lesson looks for them.
+the only place a new lesson looks for them. The one file of `lesson-src/` you may open is the **current** lesson's
+own draft (`<ID>-*.src.md` and `<ID>.record.json` of the lesson "Next:" names), left by an interrupted turn
+(LESSONS-LEARNED S8).
 
 ## 5. Sequence
 
@@ -135,7 +141,9 @@ The learner gives a technology name, its repositories and a documentation site. 
    mirrored and left out, docs mirrored, scope in and out, learner profile, the syllabus outline, every line marked
    NEEDS CONFIRMATION, and hosts and tools required. Ask each open item as a direct question. Do not write a lesson
    until the learner approves. Record the approval in `progress.md` (a course decision) and replace the
-   `Status:` line of `syllabus.md` with `Status: Approved <date>`; `make_handover.py` reads that line.
+   `Status:` line of `syllabus.md` with `Status: Approved <date>`; `make_handover.py` reads that line. Before the
+   gate, `coverage_check.py --summary` must pass: every item has a lesson, and every syllabus entry's
+   `Catalog duties: OWN …; USE …` line agrees with the catalog headings.
 9. **Pilot.** The first lesson doubles as a smoke test of the whole pipeline.
 
 ### Each teaching turn
@@ -143,6 +151,13 @@ The learner gives a technology name, its repositories and a documentation site. 
 When the learner says "Continue", deliver exactly ONE lesson: the one `progress.md` "Next:" names. Do not combine
 lessons to "make progress". Follow §8. In chat, reply with a short note only: what the lesson covers, coverage, new
 defects found in official material, anything the learner must know, and what is next.
+
+### Working efficiently
+
+Each tool call costs a round trip. When several reads are independent (files to open, searches to run, a `--list`
+and a `preflight`), issue them together in one step rather than one after another. Read a file once, in full or in
+the ranges you need, instead of in many small slices. Let the tools do mechanical work (pins, quotes, skeletons,
+checks) instead of reproducing it by hand.
 
 ### When the learner asks a question
 
@@ -188,10 +203,21 @@ referenced with a relative path. Nothing is published elsewhere and no HTML is p
 - **Sections.** The arc of §4. Then `---` and `### Verified against`.
 - **Quotes.** A line `@@QUOTE <key>/<path> <first> <last> <lang>@@`. The paragraph immediately before it must
   contain `` `<key>/<path>`, lines A–B `` (en dash), and that citation must be the **last** one in the paragraph.
-  Quoted ranges must not start or end on a blank line. Never put a `@@QUOTE` inside a numbered list.
+  Quoted ranges must not start or end on a blank line. Never put a `@@QUOTE` inside a list.
+- **Every citation names what it shows.** The sentence that carries a quote's citation or an inline line reference
+  names, in backticks, the member, type or other identifier it is about (`` `Build` ``, `` `ChatOptions.Tools` ``),
+  and that identifier occurs in the cited lines. The verifier fails a citation whose sentence names nothing
+  (UNANCHORED) and one whose names are not in the cited lines (ANCHOR MISMATCH): that is how a reference to the
+  wrong file or the wrong lines is caught without a human reading it.
 - **Inline line references.** Always path first, then the lines: `` `key/path/File.cs`, line 42 ``. Never
-  "lines 10–20 of `path`" or "of the same file" (the verifier rejects both). Never write "line N" about a line of
-  your own illustrative program; name the statement instead.
+  "lines 10–20 of `path`" or "of the same file", and never an open range ("lines 40–", "line 40 onwards"); the
+  verifier rejects all three. Never write "line N" about a line of your own illustrative program; name the
+  statement instead.
+- **Template parts.** Each part of the template an owned item uses (§9.3, 9.4, 9.6, 9.7) begins with a heading or a
+  bold run-in label containing the part's name as written in `coverage_check.py` `TEMPLATES`
+  (`**Identity card.**`, `**Permutation matrix.**`). `check_lesson.py` fails a lesson that skips one.
+- **Practice.** 2–4 exercises numbered `**1.**` … at the start of a line, and in the answers block the same numbers
+  in the same order, one answer per exercise.
 - **Catalog markers.** After the heading or paragraph that covers a catalog item: `<!-- cat: ID -->`.
 - **Diagrams.** §9.5.
 - **Headings** say what the section establishes; never "Introduction", "Overview", "Summary" or "Conclusion".
@@ -201,8 +227,12 @@ referenced with a relative path. Nothing is published elsewhere and no HTML is p
 1. `preflight.py` → `PREFLIGHT: OK` (includes the freshness check: a newer release is a STOP).
 2. `coverage_check.py --list <ID>` → know the items you OWN and USE before gathering.
 3. **Gather** from the pinned sources. Look for defects in official material while reading.
-4. **Write** `lesson-src/<ID>-slug.src.md`. Copy code from tool output exactly; never retype it from memory.
-5. `lesson_quotes.py expand lesson-src/<f>.src.md lessons/<f>.md`
+4. **Write** the source: run `new_lesson.py <ID>` and fill the skeleton it writes (`lesson-src/<ID>-slug.src.md`,
+   with the header, pins, "Builds on:", markers, template parts, Practice and "Verified against" already in place).
+   Replace each `@@TODO` with targeted edits; never rewrite the whole file. Copy code from tool output exactly;
+   never retype it from memory.
+5. `lesson_quotes.py expand lesson-src/<f>.src.md lessons/<f>.md`. It refuses, writing nothing, while a `@@TODO`
+   is left, a quote sits in a list, or a quote's paragraph does not end with the citation of exactly that range.
 6. `check_lesson.py <ID> lessons/<f>.md [--run]` → `ALL CHECKS PASSED`. It runs the structure check,
    `lesson_quotes.py verify`, `compile_check.py`, `coverage_check.py` and `check_diagrams.py`.
    **Review every inline claim the verifier lists**: it shows the source line each reference resolved to, and a
@@ -268,7 +298,8 @@ owner and teaches the item fully; any other id applies or recalls it and marks i
 1. **Know your items**: `coverage_check.py --list <ID>` before gathering. OWN items are taught fully with the
    template that fits (9.3 builders, 9.4 decorator families, 9.6 patterns, 9.7 options objects). USE items are
    applied or recalled with a pointer to the owner lesson.
-2. **Section.** A section "Patterns in this lesson" after "Under the hood". In a lesson of a pattern module that
+2. **Section.** A section "Patterns in this lesson" after "Under the hood", with each template part labelled
+   (§8.2, "Template parts"). In a lesson of a pattern module that
    section *is* the body: problem → mental model (D0) → one subsection per owned item → trade-offs → pitfalls →
    practice → bridge.
 3. **Markers.** `<!-- cat: ID -->` after the heading or paragraph that covers each item.

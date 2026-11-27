@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Offline self-test of the kit. Run it after changing any tool:   python tools/selftest.py
+"""Offline self-test of the kit. Run it after changing any tool:   python tools/selftest.py [--keep]
 
 Builds a throwaway course in a temporary folder around a tiny local git repository, then drives the tools the way a
 lesson does: stage, expand, check, record (twice, to prove idempotence), handover; plus negative cases that must
 fail. Needs only Python and git. Diagrams are linted but not rendered unless the Mermaid CLI is installed.
-Prints PASS or FAIL per step; exit code 1 if any step fails.
+Prints PASS or FAIL per step; exit code 1 if any step fails. --keep leaves the fixture course for inspection.
 """
 import json
 import shutil
@@ -58,7 +58,7 @@ LESSON = """# L00 — A builder that folds steps
 
 ## Why a builder at all
 
-The builder collects steps and folds them into one function, `demo/src/PipelineBuilder.cs`, lines 7–11:
+The builder collects steps with `Use` and folds them into one function, `demo/src/PipelineBuilder.cs`, lines 7–11:
 
 @@QUOTE demo/src/PipelineBuilder.cs 7 11 csharp@@
 
@@ -79,13 +79,29 @@ flowchart LR
 
 The takeaway: the first step registered is the first to run.
 
+**Identity card.** One entry point, the constructor.
+
+**Usage-group map.** One group: `Use`.
+
+**Permutation matrix.** Only the eager instance exists.
+
+**Under the hood.** `Build` folds the list.
+
+**Extending the builder.** Add an extension method that calls `Use`.
+
+**Member coverage.** `Use` and `Build`, both shown above.
+
 ## Practice
 
-1. Predict the result of two steps.
+**1.** Predict the result of two steps.
+
+**2.** Find where the steps are stored.
 
 <details><summary>Answers</summary>
 
-1. They run in order.
+**1.** They run in order.
+
+**2.** In the list field.
 
 </details>
 
@@ -122,11 +138,20 @@ def main():
             "sources": {"demo": {"kind": "git", "url": repo.as_uri(), "role": "primary"}},
             "pin_sets": [{"name": "1.0.0", "sources": {"demo": {"tag": "v1.0.0", "commit": commit[:7]}}}],
             "hosts": []}, indent=2), encoding="utf-8")
+        syl = course / "syllabus.md"
+        syl.write_text(syl.read_text(encoding="utf-8").split("## Modules and lessons")[0].replace(
+            "(one line: the lesson ids in the order they are delivered, e.g. L00 → L01 → … ; upgrade lessons are inserted here)",
+            "L00 → L01") + "## Module 1 · basics\n\n**L00 · A builder that folds steps** — core\n- Objectives: fold steps.\n"
+            "- Prerequisites: none\n- Primary sources: `demo/src/PipelineBuilder.cs`\n- Catalog duties: OWN B01; USE none\n\n"
+            "**L01 · Next thing** — core\n- Prerequisites: L00\n- Catalog duties: OWN none; USE none\n", encoding="utf-8")
         cat = course / "catalog.md"
         cat.write_text(cat.read_text(encoding="utf-8").replace("## Part B: Builders\n", "## Part B: Builders\n\n### B01 · PipelineBuilder — lesson L00\nAnchor: `demo/src/PipelineBuilder.cs`.\n"), encoding="utf-8")
 
         rc, out = tool("stage.py", "--course", course, "--skip-docs")
         step("stage clones the pinned source and verifies the commit", rc == 0 and "source demo" in out and "PROBLEM" not in out, out)
+        demo = course / "_sources" / "demo"
+        head = subprocess.run(["git", "-C", str(demo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        step("stage leaves the working tree at the pinned commit", head == commit and "working tree demo" in out, out)
         rc, out = tool("preflight.py", "--course", course, "--no-network")
         ok = "source demo" in out and "STOP  " not in "\n".join(l for l in out.splitlines() if l.startswith("source"))
         step("preflight sees the source at its pin", ok, out)
@@ -136,9 +161,32 @@ def main():
         rc, out = tool("scan_inventory.py", "--course", course)
         step("scan_inventory finds the builder", rc == 0 and "PipelineBuilder" in out, out)
 
+        (demo / "src" / "PipelineBuilder.cs").write_text(SOURCE + "// edited\n", encoding="utf-8", newline="\n")
+        rc, out = tool("preflight.py", "--course", course, "--no-network")
+        step("preflight stops on local changes in a source's working tree", rc == 2 and "working tree demo" in out and "local change" in out, out)
+        rc, out = tool("stage.py", "--course", course, "--skip-docs")
+        kept = "// edited" in (demo / "src" / "PipelineBuilder.cs").read_text(encoding="utf-8")
+        step("stage reports local changes and does not discard them", rc != 0 and "local change" in out and kept, out)
+        subprocess.run(["git", "-C", str(demo), "checkout", "--", "."], check=True)
+
+        rc, out = tool("new_lesson.py", "L00", "--course", course)
+        skel = course / "lesson-src" / "L00-a-builder-that-folds-steps.src.md"
+        sk = skel.read_text(encoding="utf-8") if skel.exists() else ""
+        step("new_lesson writes a skeleton from syllabus, catalog and pins",
+             rc == 0 and sk.startswith("# L00 — A builder that folds steps") and "`demo` at `v1.0.0`" in sk
+             and "<!-- cat: B01 -->" in sk and "**Permutation matrix.**" in sk and "L01 Next thing" in sk, out)
+        rc, out = tool("new_lesson.py", "L00", "--course", course)
+        step("new_lesson refuses to overwrite a draft", rc != 0 and "already exists" in out, out)
+        rc, out = tool("lesson_quotes.py", "expand", skel, course / "lessons" / "skel.md", "--course", course)
+        step("expand refuses a source with @@TODO left", rc != 0 and "unfinished" in out and not (course / "lessons" / "skel.md").exists(), out)
+        skel.unlink()
+
         src = course / "lesson-src" / "L00-builder.src.md"
-        src.write_text(LESSON, encoding="utf-8", newline="\n")
         lesson = course / "lessons" / "L00-builder.md"
+        src.write_text(LESSON.replace("lines 7–11:", "lines 7–10:"), encoding="utf-8", newline="\n")
+        rc, out = tool("lesson_quotes.py", "expand", src, lesson, "--course", course)
+        step("expand refuses a quote whose paragraph cites another range", rc != 0 and "must end its citations with" in out, out)
+        src.write_text(LESSON, encoding="utf-8", newline="\n")
         rc, out = tool("lesson_quotes.py", "expand", src, lesson, "--course", course)
         step("expand copies the quoted lines", rc == 0 and "_steps.Add(step);" in lesson.read_text(encoding="utf-8"), out)
         mm = [] if shutil.which("mmdc") or shutil.which("mmdc.cmd") else ["--no-mmdc"]
@@ -152,6 +200,30 @@ def main():
         bad.write_text(lesson.read_text(encoding="utf-8").replace("(`demo/src/PipelineBuilder.cs`, line 13)", "(line 13 of `demo/src/PipelineBuilder.cs`)"), encoding="utf-8")
         rc, out = tool("lesson_quotes.py", "verify", bad, "--course", course)
         step("verify rejects 'line N of path'", rc == 1 and "FORBIDDEN FORM" in out, out)
+        good = lesson.read_text(encoding="utf-8")
+        negatives = [
+            ("verify rejects a line reference whose sentence names a member not on that line",
+             ("`Build` applies them", "`Use` applies them"), "lesson_quotes.py", "ANCHOR MISMATCH"),
+            ("verify rejects a line reference whose sentence names no member",
+             ("`Build` applies them", "It applies them"), "lesson_quotes.py", "UNANCHORED"),
+            ("verify rejects a quote whose citing sentence names nothing in it",
+             ("collects steps with `Use` and", "collects steps and"), "lesson_quotes.py", "UNANCHORED"),
+            ("verify rejects an open range", ("line 13).", "lines 13– )."), "lesson_quotes.py", "OPEN RANGE"),
+            ("check_lesson rejects answers that don't match the exercises", ("**2.** In the list field.", ""), "check_lesson.py", "answers are numbered"),
+            ("check_lesson rejects a missing template part of an owned builder",
+             ("**Permutation matrix.**", "Permutations:"), "check_lesson.py", "'Permutation matrix'"),
+        ]
+        for name, (old, new), which, expect in negatives:
+            bad.write_text(good.replace(old, new), encoding="utf-8")
+            args = ("verify", bad, "--course", course) if which == "lesson_quotes.py" else ("L00", bad, "--course", course, "--no-mmdc")
+            rc, out = tool(which, *args)
+            step(name, rc != 0 and expect in out, out)
+        syl.write_text(syl.read_text(encoding="utf-8").replace("OWN B01; USE none", "OWN none; USE none"), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "L00", lesson, "--course", course)
+        step("coverage_check rejects syllabus duties that disagree with the catalog", rc == 1 and "DUTIES" in out and "B01" in out, out)
+        syl.write_text(syl.read_text(encoding="utf-8").replace("OWN none; USE none\n\n**L01", "OWN B01; USE none\n\n**L01"), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check --summary agrees with the syllabus", rc == 0 and "0 disagreement" in out, out)
         bad.write_text(lesson.read_text(encoding="utf-8").replace("The takeaway:", "Note:").replace('s1["step 1"]', 's1["List<T>"]'), encoding="utf-8")
         rc, out = tool("check_diagrams.py", bad, "--no-mmdc")
         step("diagram lint catches a missing takeaway and angle-bracket generics", rc == 1 and "E7" in out and "E4" in out, out)
@@ -190,8 +262,30 @@ def main():
 
         rc, out = tool("make_handover.py", "--kit-path", r"D:\kit", "--course-path", r"D:\course", "--course", course, "--note", "none")
         step("make_handover writes the prompt", rc == 0 and "next is **L01 Next thing**" in out and r"D:\kit" in out and (course / "HANDOVER.md").exists(), out)
+
+        # re-pin to a commit that has no tag: stage moves the working tree, preflight accepts it
+        (repo / "src" / "PipelineBuilder.cs").write_text(SOURCE + "// v1.1\n", encoding="utf-8", newline="\n")
+        git("commit", "-q", "-am", "v1.1", cwd=repo)
+        commit2 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+        cfg = json.loads((course / "course.json").read_text(encoding="utf-8"))
+        cfg["pin_sets"].append({"name": "1.1.0", "sources": {"demo": {"commit": commit2}}})
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        rc, out = tool("stage.py", "--course", course, "--skip-docs")
+        head = subprocess.run(["git", "-C", str(demo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        step("stage re-pins to a commit without a tag and moves the working tree", rc == 0 and head == commit2, out)
+        rc, out = tool("preflight.py", "--course", course, "--no-network")
+        step("preflight accepts the re-pinned working tree",
+             all("STOP" not in l for l in out.splitlines() if l.startswith(("source demo", "working tree demo"))), out)
+        rc, out = tool("check_lesson.py", "L00", lesson, "--course", course, "--no-mmdc")
+        step("check_lesson asks for the commit of a pin without a tag", rc == 1 and f"commit {commit2[:7]}" in out and "Traceback" not in out, out)
+        rc, out = tool("new_lesson.py", "L01", "--course", course)
+        sk = next((course / "lesson-src").glob("L01-*.src.md")).read_text(encoding="utf-8") if rc == 0 else ""
+        step("new_lesson names a pin without a tag by its commit", f"`demo` at commit `{commit2[:7]}`" in sk and "Builds on:** L00 A builder" in sk, out)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        if "--keep" in sys.argv:
+            print(f"kept the fixture in {tmp}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
     print(f"\nSELFTEST: {sum(results)} passed, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)
 

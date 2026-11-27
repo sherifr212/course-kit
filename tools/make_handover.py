@@ -24,6 +24,18 @@ def section(text, heading):
     return m.group(1).strip() if m else ""
 
 
+def plan_approved(syllabus):
+    """True when syllabus.md records the Phase 0 approval.
+
+    The template's line is "Status: draft, not yet approved." and the approval gate replaces it with
+    "Status: Approved <date>". Only a status that BEGINS with "approved" counts, because the draft line itself
+    contains the word. A "## Status" section is accepted too, judged by its first line.
+    """
+    m = re.search(r"^Status:[ \t]*(.*)$", syllabus, flags=re.M)
+    status = m.group(1) if m else (section(syllabus, "Status").split("\n", 1)[0])
+    return re.sub(r"^[\s*_]+", "", status).lower().startswith("approved")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kit-path", required=True)
@@ -40,9 +52,7 @@ def main():
     done = len(re.findall(r"^- \[x\] ", progress, flags=re.M))
     syllabus = read_norm(root / "syllabus.md")
     order = section(syllabus, "Delivery order") or "(see syllabus.md)"
-    # Check syllabus for approval status (has "Status: **Approved") or any lessons delivered
-    syllabus_status = section(syllabus, "Status") or ""
-    approved = ("approved" in syllabus_status.lower()) or (done > 0)
+    approved = plan_approved(syllabus) or done > 0
     pins = course.pins
     pin_lines = []
     for key, src in course.sources.items():

@@ -134,7 +134,8 @@ The learner gives a technology name, its repositories and a documentation site. 
 8. **Approval gate. Stop here.** Give the learner a one-page plan: pins and how each was verified, dependencies
    mirrored and left out, docs mirrored, scope in and out, learner profile, the syllabus outline, every line marked
    NEEDS CONFIRMATION, and hosts and tools required. Ask each open item as a direct question. Do not write a lesson
-   until the learner approves. Record the approval in `progress.md`.
+   until the learner approves. Record the approval in `progress.md` (a course decision) and replace the
+   `Status:` line of `syllabus.md` with `Status: Approved <date>`; `make_handover.py` reads that line.
 9. **Pilot.** The first lesson doubles as a smoke test of the whole pipeline.
 
 ### Each teaching turn

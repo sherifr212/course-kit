@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1 — 2026-11-27
+
+- `make_handover.py`: the plan counts as approved when the `Status:` line of `syllabus.md` begins with "Approved".
+  The 2026-11-23 change looked for a `## Status` heading the template doesn't have, so a handover between the
+  approval and the first lesson said Phase 0 was unfinished (LESSONS-LEARNED P11). Also from 2026-11-23: the handover
+  prints on Windows consoles that can't encode its characters.
+- `preflight.py`: finds `mmdc` exactly as `check_diagrams.py` does and no longer runs it through `npx`, which could
+  hang and crash preflight (LESSONS-LEARNED S10).
+- `TUTOR.md` §7 step 8: the approval also sets the syllabus `Status:` line.
+- `selftest.py`: covers both fixes (19 steps).
+- `.gitignore` added; Python bytecode removed from the repository.
+
 ## 1.0.0 — 2026-11-12
 
 First version, extracted from the Microsoft Agent Framework for .NET course (lessons L00–L23, U01, P01–P15).

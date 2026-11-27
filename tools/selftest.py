@@ -130,6 +130,7 @@ def main():
         rc, out = tool("preflight.py", "--course", course, "--no-network")
         ok = "source demo" in out and "STOP  " not in "\n".join(l for l in out.splitlines() if l.startswith("source"))
         step("preflight sees the source at its pin", ok, out)
+        step("preflight reports, never crashes, whatever tools are missing", rc in (0, 2) and "Traceback" not in out, out)
         rc, out = tool("coverage_check.py", "--list", "L00", "--course", course)
         step("coverage_check lists the owned item", rc == 0 and "OWN  B01" in out, out)
         rc, out = tool("scan_inventory.py", "--course", course)
@@ -158,6 +159,15 @@ def main():
         rc, out = tool("coverage_check.py", "L00", bad, "--course", course)
         step("coverage_check catches a missing marker", rc == 1 and "MISSING marker: B01" in out, out)
         bad.unlink()
+
+        handover = ("make_handover.py", "--kit-path", r"D:\kit", "--course-path", r"D:\course", "--course", course)
+        rc, out = tool(*handover)
+        step("make_handover treats a draft syllabus as Phase 0", rc == 0 and "Phase 0 is not finished" in out, out)
+        syl = course / "syllabus.md"
+        draft = syl.read_text(encoding="utf-8")
+        syl.write_text(draft.replace(draft.split("\n")[2], "Status: Approved 2026-01-01"), encoding="utf-8")
+        rc, out = tool(*handover)
+        step("make_handover sees an approval before any lesson is delivered", rc == 0 and "Deliver the lesson named above" in out, out)
 
         rec = course / "lesson-src" / "L00.record.json"
         rec.write_text(json.dumps({"lesson": "L00", "title": "A builder that folds steps", "next": "L01 Next thing",

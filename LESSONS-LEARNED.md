@@ -61,6 +61,7 @@ Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
 | S7 | A Python package index was blocked, so a pip dependency couldn't be installed. | — | The tools use the standard library only. |
 | S8 | An interrupted turn left an unverified draft of the current lesson in the workspace. | Check for stale drafts before writing. | Rule: at the start of a turn, look in `lesson-src/` for a draft of the lesson "Next:" names and decide explicitly whether to continue or replace it. |
 | S9 | Different conversations assumed different folder access and asked again for folders already refused. | — | The handover names the two folders needed; course-specific access decisions go in `COURSE.md`. |
+| S10 | (2026-11, kit 1.0.1) With `mmdc` missing but `npx` present, `preflight.py` asked npx to fetch the Mermaid CLI; it hung past its 30 s limit and preflight crashed with a traceback instead of printing STOP. Had it worked, it would have reported ok for a setup `check_diagrams.py` refuses. | Look up `mmdc` the same way `check_diagrams.py` does. | Enforced: the self-test fails if preflight prints a traceback. |
 
 ## P — Process and content
 
@@ -76,3 +77,4 @@ Entries dated 2026-11 come from the Microsoft Agent Framework for .NET course.
 | P8 | Starting a fresh conversation needed a hand-written prompt each time. | — | `make_handover.py`, on request. |
 | P9 | Chat replies repeated the lesson. | — | Rule: a short note only (coverage, new defects, what is next). |
 | P10 | Several lessons were produced in one turn and checks were skipped. | — | Enforced: `record_lesson.py` records only the lesson "Next:" names, and only with a passing check file. |
+| P11 | (2026-11, kit 1.0.1) A handover written after the plan was approved but before the first lesson told the new conversation to redo Phase 0: `make_handover.py` looked for a `## Status` heading the syllabus doesn't have, and the draft line "not yet approved" contains the word "approved". | The status must begin with "Approved". | Enforced: `make_handover.py` reads the `Status:` line; the self-test covers draft and approved. Rule: TUTOR §7 step 8 sets the line. |

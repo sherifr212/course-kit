@@ -48,6 +48,13 @@ public sealed class PipelineBuilder
 }
 """
 
+GEN = """import pathlib
+text = pathlib.Path("app.txt").read_text()
+out = pathlib.Path(".gen")
+out.mkdir(exist_ok=True)
+(out / "sdk.txt").write_text("SDK for " + text)
+"""
+
 LESSON = """# L00 — A builder that folds steps
 
 > Module 1 · basics · **core**
@@ -281,6 +288,71 @@ def main():
         rc, out = tool("new_lesson.py", "L01", "--course", course)
         sk = next((course / "lesson-src").glob("L01-*.src.md")).read_text(encoding="utf-8") if rc == 0 else ""
         step("new_lesson names a pin without a tag by its commit", f"`demo` at commit `{commit2[:7]}`" in sk and "Builds on:** L00 A builder" in sk, out)
+
+        # ---- polyglot and samples features (kit 2.1): branch pin, generated source, language profile, coverage units
+        for name, text in (("apps/one/app.txt", "one\n"), ("apps/two/app.txt", "two\n"),
+                           ("apps/one/gen.py", GEN), ("apps/two/gen.py", GEN), ("apps/one/helper.py", "VALUE = 1\n")):
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text, encoding="utf-8", newline="\n")
+        git("add", ".", cwd=repo)
+        git("commit", "-q", "-m", "apps", cwd=repo)
+        commit3 = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+        branch = subprocess.run(["git", "branch", "--show-current"], cwd=repo, capture_output=True, text=True).stdout.strip()
+        cfg = json.loads((course / "course.json").read_text(encoding="utf-8"))
+        cfg["pin_sets"].append({"name": "1.2.0", "sources": {"demo": {"commit": commit3, "branch": branch}}})
+        cfg["sources"]["gen"] = {"kind": "generated", "dir": "generated/gen", "from": "demo", "units": ["apps/*/app.txt"],
+                                 "command": [sys.executable, "gen.py"], "collect": [".gen"], "tool": [sys.executable, "--version"]}
+        cfg["compile_check"] = {"profiles": {
+            "py": {"fence_langs": ["python", "py"], "snippet": "snippet.py", "check": ["{python}", "{kit}/tools/lang/pycheck.py", "{file}"],
+                   "run": ["{python}", "{file}"]},
+            "pybase": {"base": "demo/apps/one", "snippet": "snippet.py", "check": ["{python}", "{kit}/tools/lang/pycheck.py", "{file}"]}}}
+        cfg["coverage_units"] = [{"source": "demo", "dirs": ["apps/*"], "kind": "S"}]
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        rc, out = tool("stage.py", "--course", course, "--skip-docs")
+        gen_file = course / "generated" / "gen" / "apps" / "one" / ".gen" / "sdk.txt"
+        step("stage generates a source from each unit in a temporary copy, leaving the clone clean",
+             "generated gen                          ok" in out and gen_file.exists() and gen_file.read_text(encoding="utf-8").startswith("SDK for one")
+             and not (demo / "apps" / "one" / ".gen").exists(), out)
+        step("stage builds a compile profile with base files from a source at its pin",
+             (course / "tools" / "compile-check" / "pybase" / "helper.py").exists() and "compile profile py" in out, out)
+        def stops(text):  # STOP rows other than tools this machine may lack (the Mermaid CLI)
+            return [l for l in text.splitlines() if "  STOP  " in l and not l.startswith("mmdc")]
+        rc, out = tool("preflight.py", "--course", course)
+        step("preflight accepts a branch pin at the branch head, and the generated source",
+             not stops(out) and f"{branch} is still at the pin" in out and "generated gen" in out, out)
+        gen_file.write_text("edited\n", encoding="utf-8")
+        rc, out = tool("preflight.py", "--course", course, "--no-network")
+        step("preflight stops when a generated file was edited", rc == 2 and "changed or missing since generation" in out, out)
+        rc, out = tool("stage.py", "--course", course, "--skip-docs")
+        step("stage regenerates an edited generated source", "generated gen                          ok" in out and gen_file.read_text(encoding="utf-8").startswith("SDK for one"), out)
+        (repo / "apps" / "one" / "app.txt").write_text("one, later\n", encoding="utf-8")
+        git("commit", "-q", "-am", "later", cwd=repo)
+        rc, out = tool("preflight.py", "--course", course)
+        step("preflight notes, without stopping, that the tracked branch moved on", not stops(out) and "has moved on" in out and "\nnote: branch demo" in out, out)
+
+        poly = course / "lessons" / "poly.md"
+        poly.write_text("Illustrative — compile-checked against the course pins, and run with no services.\n\n```python\n"
+                        "import json\nprint(json.dumps({'ok': True}))\n```\n\n"
+                        "Illustrative — compile-checked against the course pins, not run.\n\n```python\nimport not_a_module_anywhere\n```\n\n"
+                        "Illustrative — compile-checked against the course pins, not run.\n\n```py pybase\nfrom helper import VALUE\nprint(VALUE)\n```\n\n"
+                        "Illustrative — compile-checked against the course pins, not run.\n\n```go\npackage main\n```\n", encoding="utf-8")
+        rc, out = tool("compile_check.py", poly, "--run", "--course", course)
+        step("compile_check checks and runs Python with a profile, picks a named profile, and fails unknown imports and languages",
+             rc == 1 and '{"ok": true}' in out and "does not resolve" in out and "(profile pybase)" in out
+             and "no compile-check profile for ```go" in out and "COMPILE CHECK: 2 passed, 2 failed" in out, out)
+
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check reports sample folders that no S item teaches", rc == 1 and "UNTAUGHT: `demo/apps/one`" in out and "2 untaught" in out, out)
+        cat.write_text(cat.read_text(encoding="utf-8").replace("## Part X", "## Part S: Samples\n\n### S01 · Two apps — lesson L01\n"
+                       "Anchors: `demo/apps/one`, `demo/apps/two/app.txt`.\n\n## Part X"), encoding="utf-8")
+        syl.write_text(syl.read_text(encoding="utf-8").replace("- Prerequisites: L00\n- Catalog duties: OWN none; USE none",
+                       "- Prerequisites: L00\n- Catalog duties: OWN S01; USE none"), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check accepts every unit once an assigned S item names it", rc == 0 and "0 untaught" in out, out)
+        rc, out = tool("new_lesson.py", "L01", "--force", "--course", course)
+        sk = next((course / "lesson-src").glob("L01-*.src.md")).read_text(encoding="utf-8") if rc == 0 else ""
+        step("new_lesson lays out the sample walkthrough template for an S item",
+             "**Composition root.**" in sk and "**Every project.**" in sk and "<!-- cat: S01 -->" in sk, out)
     finally:
         if "--keep" in sys.argv:
             print(f"kept the fixture in {tmp}")

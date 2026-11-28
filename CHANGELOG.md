@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.1.0 — 2026-11-28
+
+For frameworks whose official samples are a separate, untagged repository with applications in many languages
+(first case: Aspire 17 and its samples). Additive: courses on 2.0.0 keep working unchanged.
+
+- Branch-tracked pins: `discover.py --branch-source key=url@branch` pins a repository with no release tags to the
+  branch head's commit and records the branch; `preflight.py` notes (does not stop) when the branch moves on. Its
+  report lists release-like branches to choose from.
+- `generated` sources: the output of a tool run over a source at its pin (an SDK a CLI generates and never commits),
+  produced by `stage.py` in a temporary copy of each unit, kept with a checksummed manifest, quotable like any file;
+  `preflight.py` STOPs when it is stale, made with another tool version, or edited.
+- Compile-check profiles: `compile_check.profiles` adds languages (any check and run command; Python, JavaScript,
+  TypeScript, Go and Java in `templates/course.polyglot.example.json`) and .NET project kinds (another project SDK,
+  e.g. an AppHost). The fence picks the profile. New `tools/lang/pycheck.py`. `sdk_from` takes the .NET SDK from a
+  named `global.json`.
+- `course.json` `tools`: commands with expected or minimum versions, checked by `preflight.py`.
+- Samples are taught one by one: catalog kind `S`, template TUTOR.md §9.9 (what it demonstrates, architecture,
+  composition root, every project, running it, variations), `coverage_units`, and `coverage_check.py --summary`
+  fails while a sample folder has no assigned S item.
+- `scan_inventory.py`: scans in TypeScript/JavaScript, Python, Go and Java (configuration from the environment,
+  OpenTelemetry, fluent builder calls, HTTP endpoints), a per-unit table of languages and entry files, and full
+  scanning of `samples` sources.
+- `lesson_quotes.py`: citations of `.mts`, `.mjs`, `.tsx`, `.go`, `.java`, `.mdx`, `.vue`, `.svelte`, `Dockerfile`
+  and other files of polyglot samples; more keywords ignored as anchors.
+- `discover.py`: target frameworks are ordered by version (`net10.0` after `net8.0`; string order picked the wrong
+  dependency group).
+- `TUTOR.md`: §3 (three source kinds, roles, branch pins, the course's languages), §6 (profiles), §7 (Phase 0 for
+  samples), §9.1 (`S`), §9.9 (sample walkthrough). `prompts/NEW-COURSE.md`: untagged repositories, samples, languages.
+- `selftest.py`: 48 steps.
+
 ## 2.0.0 — 2026-11-27
 
 The checks now test what a lesson says, not only where its citations point. From a review of a course run in which

@@ -35,20 +35,25 @@ import sys
 
 from kit import Course, fenced_blocks, pop_course_arg, read_norm
 
-EXT = r"(?:cs|md|csproj|props|targets|json|xml|yaml|yml|txt|proto|ts|js|py|razor|cshtml|fs|vb|sql|sh|ps1)"
+EXT = (r"(?:cs|md|mdx|csproj|props|targets|slnx?|json|jsonc|xml|yaml|yml|toml|ini|txt|proto|ts|mts|cts|tsx|js|mjs|cjs|jsx|"
+       r"vue|svelte|html|css|scss|py|go|mod|java|kt|gradle|properties|rs|razor|cshtml|fs|vb|sql|sh|ps1|bicep|env|lock)")
+NAMED = r"(?:Dockerfile|Containerfile|Makefile|Procfile)"
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 # Words that occur in almost any code, so naming only them anchors nothing.
 STOPWORDS = {"null", "true", "false", "var", "new", "return", "this", "base", "void", "string", "int", "bool", "object",
              "public", "private", "protected", "internal", "static", "async", "await", "class", "interface", "get",
              "set", "value", "if", "else", "for", "foreach", "in", "is", "as", "using", "namespace", "default", "ref",
-             "out", "sealed", "virtual", "override", "abstract", "readonly", "const", "task", "valuetask"}
+             "out", "sealed", "virtual", "override", "abstract", "readonly", "const", "task", "valuetask",
+             # other languages the samples of a polyglot course use
+             "def", "self", "none", "nil", "err", "func", "function", "let", "import", "from", "export", "package",
+             "fn", "pub", "struct", "type", "lambda", "pass", "raise", "with", "yield", "go", "defer", "map", "any"}
 OPEN_RANGE = re.compile(r"\blines?\s+\d+\s*[–-](?!\s*\d)|\blines?\s+\d+\s*(?:ff\b|f\.|onwards?\b|and (?:below|after|following)\b|to the end\b)"
                         r"|\bfrom line\s+\d+(?!\s*(?:to|[–-])\s*\d)")
 LIST_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s")
 
 
 def is_path(span):
-    return "/" in span or "\\" in span or bool(re.search(r"\." + EXT + r"$", span))
+    return "/" in span or "\\" in span or bool(re.search(r"\." + EXT + r"$|^" + NAMED + r"$", span))
 
 
 def anchors(sentence):
@@ -148,8 +153,8 @@ def expand(course, src, out):
 def verify(course, lesson):
     keys = course.prefix_regex()
     CITE = cite_regex(course)
-    FULL = re.compile(r"`((?:prev/)?(?:" + keys + r")/[^`]+\." + EXT + r")`")
-    FILE_MENTION = re.compile(r"`([\w./{}<>, -]+\." + EXT + r")`")
+    FULL = re.compile(r"`((?:prev/)?(?:" + keys + r")/[^`]+(?:\." + EXT + r"|/" + NAMED + r"))`")
+    FILE_MENTION = re.compile(r"`((?:[\w./{}<>, -]+\." + EXT + r")|(?:[\w./-]*/)?" + NAMED + r")`")
     BARE = re.compile(r"\blines?\s+(\d+)(?:\s*[–-]\s*(\d+))?")
     FORBIDDEN = re.compile(r"\blines?\s+\d+(?:\s*[–-]\s*\d+)?\s+(?:of|in)\s+(?:`|the same file|that file|this file)")
 

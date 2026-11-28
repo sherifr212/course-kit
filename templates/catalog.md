@@ -16,7 +16,7 @@ A lesson **covers** an item when it explains it in prose, shows it in code, draw
 
 **Ids.** `A` design philosophy · `B` builders (`Bnn.Gm` usage groups) · `C` decorator families · `D` classic design
 patterns · `E` ecosystem patterns · `F` dependency-package patterns · `O` options and parameter objects ·
-`X` cross-cutting misuse. Number items in the order they are found; never reuse or renumber an id.
+`S` samples · `X` cross-cutting misuse. Number items in the order they are found; never reuse or renumber an id.
 
 **Anchors.** Citation paths plus the type or member name. Line ranges are found by the owning lesson.
 Items marked *(verify)* rest on a reading not yet confirmed in source.
@@ -39,5 +39,7 @@ A lesson that finds something missing adds it with a dated note.
 ## Part F: Dependency-package patterns
 
 ## Part O: Options and parameter objects
+
+## Part S: Samples (one item per coverage unit; anchors name the sample's folder)
 
 ## Part X: Cross-cutting misuse

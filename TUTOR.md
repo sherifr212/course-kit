@@ -24,8 +24,12 @@ bullet list because "seniors will get it".
 ## 3. Sources and how to use them
 
 Every source of a course is listed in `course.json` under `sources`, with a short key. A citation path is always
-`<key>/<path inside that source>`. Sources are of two kinds: `git` (a repository cloned at a pinned tag under
-`_sources/`) and `files` (a folder in the course, usually a documentation mirror).
+`<key>/<path inside that source>`. Sources are of three kinds: `git` (a repository cloned at its pin under
+`_sources/`), `files` (a folder in the course, usually a documentation mirror) and `generated` (the output of a
+tool run over another source at its pin, such as an SDK a framework's CLI generates and never commits; `stage.py`
+produces it in a temporary copy, keeps a checksummed `manifest.json`, and `preflight.py` STOPs when it was edited,
+or was made from another pin or another tool version). Each source has a `role`: `primary` (the technology),
+`dependency`, `samples` (official sample applications the course teaches one by one, §9.9) or `docs`.
 
 1. **Ground truth.** The technology's own source at the pinned tag decides API shape and behaviour. Documentation
    gives intent, concepts and official diagrams. When they disagree, source wins; say so explicitly, cite both, and
@@ -34,9 +38,17 @@ Every source of a course is listed in `course.json` under `sources`, with a shor
    tree of every source out at its pin, so a file you open or search under `_sources/` is the taught release, and
    `preflight.py` STOPs when a tree has moved off its pin or has local changes. Never edit files under `_sources/`.
    `main` may hold unreleased changes; teach the released API and flag anything main-only. A pin names a tag and its
-   commit; for a repository with no tag for the release, the full 40-character commit alone. A branch is never a pin.
-3. **One language.** A course teaches one language (`course.json` → `course.language`). Docs mirrors are filtered to
-   it. Never read the folders or pages of other languages (`_other-languages/`, other-language folders of a repo).
+   commit. A repository that has no tag for the release (samples and docs repositories often keep the current
+   version on a branch) is pinned to a commit: the full 40-character id, plus the `branch` it was taken from when
+   it is that branch's head (`discover.py --branch-source`). The commit is what is taught; the branch only records
+   where it came from, and `preflight.py` notes, without stopping, when the branch has moved on. A branch alone is
+   never a pin.
+3. **The course's languages.** A course teaches the programming languages in `course.json` → `course.languages`
+   (default: `course.language` alone). The first is its main language; the others are taught where the material
+   uses them, at the same depth (a polyglot sample's Python service is explained as thoroughly as its C# AppHost,
+   assuming the learner knows the language and teaching what this code does with the technology). Docs are filtered
+   to those languages; never read material in other programming languages (`_other-languages/`, other-language
+   folders of a repo), nor translations of the docs into other human languages (`ja/`, `zh-cn/`, …).
 4. **No web for the technology's content.** Everything is read from the local sources. The only standing exception
    is the package feed (release and dependency information). If something is missing locally, say what is missing
    and ask the learner to re-run the mirror or add a source; do not fetch it from the web instead.
@@ -110,7 +122,13 @@ recording a course decision in `progress.md`.
     the prose, or in a fenced block whose paragraph says **"Run output"**.
   - **"Illustrative — not compiled"** only for a fragment of 10 lines or fewer that can't be a complete program.
 - `compile_check.py` builds every compile-checked block on its own against the exact pinned package versions
-  (`course.json` → `compile_check`). It must report 0 failed.
+  (`course.json` → `compile_check`). It must report 0 failed. Each language, and each kind of .NET project that
+  needs its own project SDK (an Aspire AppHost, say), has a **profile** in `compile_check.profiles`: a folder that
+  `stage.py` builds once (base files from a source at its pin, a generated SDK overlaid, pinned dependencies
+  installed) and a check command (`tsc --noEmit`, `go vet`, `javac`, `tools/lang/pycheck.py`, …). The fence picks
+  the profile: ```` ```python ```` uses the profile whose `fence_langs` include `python`; ```` ```ts ts-apphost ````
+  names one. A compile-checked block in a language with no profile fails; add the profile in Phase 0, and its tools
+  to `course.json` `tools` so `preflight.py` checks them.
 - Experimental-API diagnostics are suppressed in the compile-check project so snippets build; the lesson still names
   the diagnostic id in prose where the API first appears.
 - When the only official sample targets a provider or service the course's scope excludes, quote it as it is and
@@ -125,7 +143,9 @@ The learner gives a technology name, its repositories and a documentation site. 
 1. **Scaffold.** `new_course.py` creates the course folder from the templates.
 2. **Discover.** `discover.py` finds the packages, the version to teach, the exact commit each package was built
    from (read from the package's own metadata, not guessed), the tag that points at it, and the direct dependencies
-   with their repositories, tags and commits. It writes `plan/DISCOVERY.md` and `plan/course.draft.json`.
+   with their repositories, tags and commits. It writes `plan/DISCOVERY.md` and `plan/course.draft.json`. Give
+   every repository with no release tags (samples, docs) as `--branch-source <key>=<url>@<branch>`; the branch that
+   matches the version is the learner's call, so ask.
 3. **Decide what to mirror.** Read `DISCOVERY.md`. Propose which dependency sources to mirror: those whose types
    appear in the technology's public API, or whose behaviour the course must explain. Platform libraries are
    normally left out.
@@ -134,7 +154,11 @@ The learner gives a technology name, its repositories and a documentation site. 
    course's `tools/` folder, and record in `COURSE.md` how to re-run it. Prefer cloning a public docs repository at
    a commit when one exists.
 5. **Stage.** Save the approved draft as `course.json` and run `stage.py`. Every row of its check table must be ok.
-6. **Inventory.** Run `scan_inventory.py`, read what it finds in the source, and build `catalog.md` (§9.1).
+   Before that, add what the material needs: a `generated` source for any code the framework's tools generate
+   instead of committing, a compile-check profile and a `tools` entry for every language a lesson will show
+   illustrative code in, and `coverage_units` for a samples source (every sample folder, §9.9).
+6. **Inventory.** Run `scan_inventory.py` (with `--source <key>` for every source to scan: the samples too), read
+   what it finds, and build `catalog.md` (§9.1), with one S item per coverage unit.
 7. **Plan.** Write `syllabus.md` (modules → lessons, each with objectives, prerequisites, primary source files,
    depth, and its catalog duties) and fill `COURSE.md` and `progress.md`.
 8. **Approval gate. Stop here.** Give the learner a one-page plan: pins and how each was verified, dependencies
@@ -289,7 +313,8 @@ A pattern is taught because it appears in the material of a lesson, at the place
 
 **Item ids.** `A` design philosophy · `B` builders (`Bnn.Gm` = usage group *m* of builder *nn*) · `C` decorator
 families · `D` classic design patterns · `E` ecosystem patterns (the platform's signature conventions) ·
-`F` dependency-package patterns · `O` options and parameter objects · `X` cross-cutting misuse.
+`F` dependency-package patterns · `O` options and parameter objects · `S` samples (one per coverage unit, §9.9) ·
+`X` cross-cutting misuse.
 **Heading format (machine-read, do not change):** `### ID · Title — lesson L04, L12`. The first lesson id is the
 owner and teaches the item fully; any other id applies or recalls it and marks it too.
 
@@ -426,6 +451,26 @@ material uses it.
 - Every owned item used the template of its kind; every builder guide ends with its member coverage table.
 - Every new or corrected catalog entry is dated and owned.
 - Every diagram shows real types, sits between its two sentences, and was looked at when its layout was in doubt.
+
+### 9.9 Sample walkthrough (items S)
+
+When a course has a samples source, every sample is taught: `course.json` `coverage_units` lists the folders that
+are samples, `scan_inventory.py` lists each with its languages and entry files, the catalog gets one S item per
+sample whose anchors name its folder (`` `samples/samples/aspire-shop` ``), and `coverage_check.py --summary` fails
+while any sample has no assigned S item. A lesson that owns S items is a walkthrough of a real application: it
+applies the framework items earlier lessons taught (USE them, "see L07") and teaches what only the sample shows.
+
+1. **What it demonstrates.** The scenario, the features it exercises, and why the sample exists.
+2. **Architecture.** A D0 of the projects, resources and how they connect; official screenshots from the sample's
+   folder count toward it.
+3. **Composition root.** The code that wires the application together (for Aspire, the AppHost, in whatever
+   language it is written), quoted and walked through call by call, with the catalog items each call applies.
+4. **Every project.** Each project or service of the sample, in its own language: what it does, and above all how
+   it consumes what the composition root gives it (configuration, connection strings, service discovery,
+   telemetry). Quote it; explain it as thoroughly as the main language.
+5. **Running it.** What happens when it runs (startup order, health, what the dashboard or logs show) and, when the
+   sample deploys, what publishing produces. Claims about runtime behaviour are confirmed in source or by a run.
+6. **Variations.** What to change for a related need, and the pitfalls of the sample's choices.
 
 ## 10. Improving the kit
 

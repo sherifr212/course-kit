@@ -100,8 +100,26 @@ class Course:
             return r.stdout
         if prev:
             raise ValueError(f"prev/ needs a git source: {cited}")
-        base = (self.root / src.get("dir", key)) if src.get("in_course", True) else self.source_dir(key)
-        return (base / rel).read_bytes()
+        return (self.files_base(key) / rel).read_bytes()
+
+    def files_base(self, key):
+        """Folder of a 'files' or 'generated' source (in the course unless in_course is false)."""
+        src = self.sources[key]
+        return (self.root / src.get("dir", key)) if src.get("in_course", True) else self.source_dir(key)
+
+    def pin_commit(self, key):
+        """Full commit of a git source's current pin, resolved in its clone ('' when not staged)."""
+        pin = self.pins["sources"].get(key)
+        d = self.source_dir(key)
+        if not pin or not (d / ".git").exists():
+            return ""
+        return run(["git", "-C", str(d), "rev-parse", "-q", "--verify", pin_rev(pin)]).stdout.strip()
+
+    @property
+    def languages(self):
+        """Programming languages the course teaches: course.languages, else [course.language]."""
+        c = self.cfg.get("course", {})
+        return c.get("languages") or [c.get("language", "csharp")]
 
     _cache = {}
 
@@ -135,6 +153,105 @@ def working_tree(d):
     head = run(["git", "-C", str(d), "rev-parse", "-q", "--verify", "HEAD^{commit}"]).stdout.strip()
     status = run(["git", "-C", str(d), "status", "--porcelain"]).stdout.splitlines()
     return head, [s for s in status if s.strip()]
+
+
+def find_cmd(name):
+    """Resolve a command name the way Windows and POSIX shells both would (npx -> npx.cmd on Windows)."""
+    return find_tool(name, [name + ".cmd", name + ".exe", name + ".bat"])
+
+
+def segment_match(path, pattern):
+    """Glob match by path segment: '*' never crosses '/', '**' matches any number of segments."""
+    import fnmatch
+
+    def go(ps, qs):
+        if not qs:
+            return not ps
+        if qs[0] == "**":
+            return any(go(ps[i:], qs[1:]) for i in range(len(ps) + 1))
+        return bool(ps) and fnmatch.fnmatchcase(ps[0], qs[0]) and go(ps[1:], qs[1:])
+    return go(path.strip("/").split("/"), pattern.strip("/").split("/"))
+
+
+def tree_paths(d, ref):
+    """Every file path of a git tree at ref (works for sparse and shallow clones)."""
+    return run(["git", "-C", str(d), "ls-tree", "-r", "--name-only", ref]).stdout.splitlines()
+
+
+def tree_dirs(paths):
+    dirs = set()
+    for p in paths:
+        parts = p.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            dirs.add("/".join(parts[:i]))
+    return dirs
+
+
+def sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def tool_version(cmd):
+    """First line a version command prints, or None when the command is missing or fails."""
+    exe = find_cmd(cmd[0])
+    if not exe:
+        return None
+    try:
+        r = run([exe, *cmd[1:]], timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = (r.stdout or r.stderr).strip().splitlines()
+    return out[0].strip() if r.returncode == 0 and out else None
+
+
+def version_tuple(text):
+    import re
+    m = re.search(r"(\d+(?:\.\d+)*)", text or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def generated_problems(course, key):
+    """Why a generated source is not usable as it stands ([] when it is): missing, made from another pin or tool
+    version, or edited since it was generated. preflight.py reports these as STOP; stage.py regenerates."""
+    import json
+    src = course.sources[key]
+    base = course.files_base(key)
+    man = base / "manifest.json"
+    if not man.exists():
+        return [f"{base} has not been generated"]
+    m = json.loads(man.read_text(encoding="utf-8"))
+    probs = []
+    want = course.pin_commit(src["from"])
+    if m.get("commit") != want:
+        probs.append(f"generated from {src['from']} at {str(m.get('commit'))[:7]}, but the pin is {want[:7] or 'not staged'}")
+    if src.get("command") != m.get("command"):
+        probs.append("the command in course.json changed since it was generated")
+    if src.get("tool"):
+        v = tool_version(src["tool"])
+        if v != m.get("tool_version"):
+            probs.append(f"generated with '{m.get('tool_version')}', the installed tool reports '{v}'")
+    bad = [rel for unit in m.get("units", {}).values() for rel, h in unit.get("files", {}).items()
+           if not (base / rel).exists() or sha256(base / rel) != h]
+    if bad:
+        probs.append(f"{len(bad)} generated file(s) changed or missing since generation, e.g. {bad[0]}")
+    failed = [u for u, info in m.get("units", {}).items() if not info.get("ok")]
+    if failed:
+        probs.append(f"generation failed for {len(failed)} unit(s), e.g. {failed[0]}")
+    return probs
+
+
+def expand_cmd(cmd, d):
+    """A profile command with {dir}, {python}, {venv_python} (d/.venv) and {kit} filled in and its program resolved."""
+    venv = d / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    out = [c.replace("{dir}", str(d)).replace("{python}", sys.executable).replace("{venv_python}", str(venv))
+            .replace("{kit}", str(KIT_ROOT)) for c in cmd]
+    exe = find_cmd(out[0]) or out[0]
+    return [exe, *out[1:]]
 
 
 def find_tool(name, extra=()):

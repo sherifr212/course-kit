@@ -4,7 +4,9 @@
   coverage_check.py <lesson-id> <lesson.md> [--course DIR]
   coverage_check.py --list <lesson-id>        items assigned to a lesson (OWN = teach fully, USE = apply and link back)
   coverage_check.py --summary                 items per lesson, items with no lesson, lessons not in the syllabus,
-                                              and every syllabus entry whose "Catalog duties" disagree with the catalog
+                                              every syllabus entry whose "Catalog duties" disagree with the catalog, and
+                                              every coverage unit (course.json "coverage_units", e.g. each sample folder)
+                                              that no assigned item of its kind names as an anchor
 
 Catalog headings (machine format, do not change):
     ### B01 · Title — lesson P04, L02          #### B01.G3 · Title — lesson P04
@@ -36,6 +38,8 @@ TEMPLATES = {
                                            "Extension", "Misuse"]),
     "P": ("pattern item, TUTOR.md §9.6", ["Intent", "Forces", "Participants", "Occurrences", "Use it yourself",
                                          "Philosophy", "Misuse"]),
+    "S": ("sample walkthrough, TUTOR.md §9.9", ["What it demonstrates", "Architecture", "Composition root",
+                                               "Every project", "Running it", "Variations"]),
 }
 
 
@@ -45,6 +49,47 @@ def template_of(item_id):
         return None
     k = item_id[0]
     return "P" if k in "ADEFX" else (k if k in TEMPLATES else None)
+
+
+def sections(course):
+    """{item id: text of its catalog section}, to find the anchors an item names."""
+    text = read_norm(course.root / course.cfg.get("catalog", "catalog.md"))
+    out, cur = {}, None
+    for line in text.split("\n"):
+        m = re.match(r"^#{3,4} (" + ID + r") · ", line)
+        if m:
+            cur = m.group(1)
+            out[cur] = []
+        elif re.match(r"^#{2} |^---\s*$", line):
+            cur = None
+        elif cur:
+            out[cur].append(line)
+    return {k: "\n".join(v) for k, v in out.items()}
+
+
+def coverage_units(course):
+    """[(kind, 'key/unit')] for every unit course.json "coverage_units" declares: each folder of a source that must be
+    taught by its own catalog item of that kind (every sample of a samples repository, for example)."""
+    from kit import tree_dirs, tree_paths, segment_match
+    out = []
+    for spec in course.cfg.get("coverage_units", []):
+        key = spec["source"]
+        dirs = tree_dirs(tree_paths(course.source_dir(key), course.pin_commit(key)))
+        for d in sorted(dirs):
+            if any(segment_match(d, g) for g in spec.get("dirs", [])) and not any(segment_match(d, x) for x in spec.get("exclude", [])):
+                out.append((spec.get("kind", "S"), f"{key}/{d}"))
+    return out
+
+
+def untaught_units(course, items):
+    secs = sections(course)
+    assigned = {i for i, _, ls in items if ls}
+    missing = []
+    for kind, unit in coverage_units(course):
+        pat = re.compile("`" + re.escape(unit) + r"(?:/[^`]*)?`")
+        if not any(i.startswith(kind) and i in assigned and pat.search(secs.get(i, "")) for i in secs):
+            missing.append((kind, unit))
+    return missing
 
 
 def syllabus(course):
@@ -137,7 +182,13 @@ def main():
         for e in errs:
             print("  DUTIES:", e)
         print(f"syllabus duties: {len(syl)} lessons, {len(errs)} disagreement(s)")
-        sys.exit(1 if loose or dup or absent or errs else 0)
+        units = coverage_units(course)
+        untaught = untaught_units(course, items)
+        for kind, unit in untaught:
+            print(f"  UNTAUGHT: `{unit}` has no {kind} item with a lesson that names it as an anchor")
+        if units:
+            print(f"coverage units: {len(units)} declared, {len(untaught)} untaught")
+        sys.exit(1 if loose or dup or absent or errs or untaught else 0)
     if argv[0] == "--list" and len(argv) == 2:
         for i, t, ls in items:
             if argv[1] in ls:

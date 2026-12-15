@@ -330,7 +330,17 @@ def main():
             "pybase": {"base": "demo/apps/one", "snippet": "snippet.py", "check": ["{python}", "{kit}/tools/lang/pycheck.py", "{file}"]}}}
         cfg["coverage_units"] = [{"source": "demo", "dirs": ["apps/*"], "kind": "S"}]
         (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        cfg["sources"]["thin"] = {"kind": "git", "url": repo.as_uri(), "role": "docs", "sparse": ["apps/two"]}
+        cfg["pin_sets"][-1]["sources"]["thin"] = {"commit": commit3, "branch": branch}
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        git("config", "uploadpack.allowFilter", "true", cwd=repo)
         rc, out = tool("stage.py", "--course", course, "--skip-docs")
+        thin = course / "_sources" / "thin"
+        missing = subprocess.run(["git", "-C", str(thin), "rev-list", "--objects", "--missing=print", "HEAD"],
+                                 capture_output=True, text=True).stdout
+        step("stage downloads and checks out only the sparse paths of a source pinned by commit",
+             (thin / "apps" / "two" / "app.txt").exists() and not (thin / "src").exists() and not (thin / "apps" / "one").exists()
+             and any(l.startswith("?") for l in missing.splitlines()), out + missing)
         gen_file = course / "generated" / "gen" / "apps" / "one" / ".gen" / "sdk.txt"
         step("stage generates a source from each unit in a temporary copy, leaving the clone clean",
              "generated gen                          ok" in out and gen_file.exists() and gen_file.read_text(encoding="utf-8").startswith("SDK for one")

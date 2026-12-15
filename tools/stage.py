@@ -59,7 +59,8 @@ def clone(course, key, src, pin):
     sparse = src.get("sparse") or []
     sparse = sparse if isinstance(sparse, list) else [sparse]
     if (d / ".git").exists():
-        r = git("-C", str(d), "fetch", "-q", "--depth", "1", "origin", *(["tag", tag] if tag else [commit]))
+        r = git("-C", str(d), "fetch", "-q", "--depth", "1", *(["--filter=blob:none"] if sparse else []),
+                "origin", *(["tag", tag] if tag else [commit]))
     elif tag:
         d.parent.mkdir(parents=True, exist_ok=True)
         cmd = ["clone", "-q", "--depth", "1", "--branch", tag, "-c", "core.longpaths=true", "-c", "core.autocrlf=false"]
@@ -69,13 +70,16 @@ def clone(course, key, src, pin):
         if r.returncode == 0 and sparse:
             r = git("-C", str(d), "sparse-checkout", "set", *sparse)
     else:
-        # no tag: fetch the one commit (GitHub and most hosts serve a commit by its full id)
+        # no tag: fetch the one commit (GitHub and most hosts serve a commit by its full id). The sparse paths are
+        # set before the fetch and blobs are fetched lazily, so only the sparse paths are downloaded and checked out
+        # (setting them after a full checkout downloaded and wrote the whole repository first).
         d.mkdir(parents=True, exist_ok=True)
         r = git("-C", str(d), "init", "-q")
         for args in (("config", "core.longpaths", "true"), ("config", "core.autocrlf", "false"),
-                     ("remote", "add", "origin", src["url"]), ("fetch", "-q", "--depth", "1", "origin", commit),
-                     ("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD"),
-                     *([("sparse-checkout", "set", *sparse)] if sparse else [])):
+                     ("remote", "add", "origin", src["url"]),
+                     *([("sparse-checkout", "set", *sparse)] if sparse else []),
+                     ("fetch", "-q", "--depth", "1", *(["--filter=blob:none"] if sparse else []), "origin", commit),
+                     ("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "FETCH_HEAD")):
             if r.returncode != 0:
                 break
             r = git("-C", str(d), *args)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1 — 2026-12-16
+
+- `stage.py`: a sparse source pinned by commit (no tag) sets its sparse paths before the fetch and fetches blobs
+  lazily, so only those paths are downloaded and written. It used to fetch and check out the whole repository and
+  narrow it afterwards: 475 MB of images for the aspire.dev docs, on a slow mounted disk (LESSONS-LEARNED S17).
+  A re-pin fetch of a sparse source is lazy too.
+- `selftest.py`: 64 steps.
+
 ## 2.2.0 — 2026-12-16
 
 A course can teach a chosen subset of its samples, and every course is a git repository (first case: Aspire and

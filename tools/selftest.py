@@ -139,6 +139,16 @@ def main():
         step("new_course creates the skeleton", rc == 0 and (course / "progress.md").exists(), out)
         rc, out = tool("new_course.py", "--course", course, "--title", "x")
         step("new_course refuses to overwrite", rc != 0, out)
+        log = subprocess.run(["git", "-C", str(course), "log", "--format=%s"], capture_output=True, text=True).stdout
+        step("new_course makes the course a git repository with a first commit",
+             (course / ".git").exists() and log.startswith("Phase 0: scaffold") and "_sources/" in (course / ".gitignore").read_text(encoding="utf-8"), out + log)
+        plain = tmp / "plain"
+        rc, out = tool("new_course.py", "--course", plain, "--title", "No git", "--no-git")
+        step("new_course --no-git makes no repository", rc == 0 and not (plain / ".git").exists(), out)
+        rc, out = tool("commit.py", "-m", "x", "--course", plain)
+        step("commit.py refuses a folder that is not a course repository", rc != 0 and "--git-only" in out, out)
+        rc, out = tool("new_course.py", "--course", plain, "--git-only")
+        step("new_course --git-only puts an existing course under git", rc == 0 and (plain / ".git").exists() and "first commit" in out, out)
 
         (course / "course.json").write_text(json.dumps({
             "kit_version": "1", "course": {"id": "selftest", "title": "Self-test course", "technology": "Demo", "language": "csharp"},
@@ -154,6 +164,10 @@ def main():
         cat = course / "catalog.md"
         cat.write_text(cat.read_text(encoding="utf-8").replace("## Part B: Builders\n", "## Part B: Builders\n\n### B01 · PipelineBuilder — lesson L00\nAnchor: `demo/src/PipelineBuilder.cs`.\n"), encoding="utf-8")
 
+        rc, out = tool("commit.py", "-m", "Phase 0: plan", "--course", course)
+        step("commit.py commits the course's changes", rc == 0 and "committed" in out and "Phase 0: plan" in out, out)
+        rc, out = tool("commit.py", "-m", "again", "--course", course)
+        step("commit.py says when there is nothing to commit", rc == 0 and "nothing to commit" in out, out)
         rc, out = tool("stage.py", "--course", course, "--skip-docs")
         step("stage clones the pinned source and verifies the commit", rc == 0 and "source demo" in out and "PROBLEM" not in out, out)
         demo = course / "_sources" / "demo"
@@ -162,6 +176,9 @@ def main():
         rc, out = tool("preflight.py", "--course", course, "--no-network")
         ok = "source demo" in out and "STOP  " not in "\n".join(l for l in out.splitlines() if l.startswith("source"))
         step("preflight sees the source at its pin", ok, out)
+        status = subprocess.run(["git", "-C", str(course), "status", "--porcelain"], capture_output=True, text=True).stdout
+        step("the course's .gitignore keeps staged sources and builds out of git", "_sources" not in status and "compile-check" not in status, status)
+        step("preflight reports the course's last commit", "course history" in out and "last commit" in out, out)
         step("preflight reports, never crashes, whatever tools are missing", rc in (0, 2) and "Traceback" not in out, out)
         rc, out = tool("coverage_check.py", "--list", "L00", "--course", course)
         step("coverage_check lists the owned item", rc == 0 and "OWN  B01" in out, out)
@@ -258,9 +275,13 @@ def main():
         rc, out = tool("record_lesson.py", rec, "--course", course)
         text = prog.read_text(encoding="utf-8")
         step("record_lesson updates the memory files", rc == 0 and "- [x] L00 " in text and "- Next: L01 Next thing" in text and "example defect" in text, out)
+        subj = subprocess.run(["git", "-C", str(course), "log", "-1", "--format=%s"], capture_output=True, text=True).stdout.strip()
+        tracked = subprocess.run(["git", "-C", str(course), "ls-files"], capture_output=True, text=True).stdout
+        step("record_lesson commits the recorded lesson with its memory files",
+             subj == "L00 A builder that folds steps: lesson recorded" and "lessons/L00-builder.md" in tracked and ".checks/L00.json" in tracked, out + subj)
         before = [f.read_bytes() for f in (prog, course / "glossary.md", cat)]
         rc, out = tool("record_lesson.py", rec, "--course", course)
-        step("record_lesson is idempotent", rc == 0 and before == [f.read_bytes() for f in (prog, course / "glossary.md", cat)], out)
+        step("record_lesson is idempotent", rc == 0 and before == [f.read_bytes() for f in (prog, course / "glossary.md", cat)] and "nothing to commit" in out, out)
         lesson.write_text(lesson.read_text(encoding="utf-8") + "\nedited\n", encoding="utf-8")
         rec2 = course / "lesson-src" / "L01.record.json"
         rec2.write_text(json.dumps({"lesson": "L01", "title": "Next thing", "next": ""}), encoding="utf-8")
@@ -269,6 +290,7 @@ def main():
 
         rc, out = tool("make_handover.py", "--kit-path", r"D:\kit", "--course-path", r"D:\course", "--course", course, "--note", "none")
         step("make_handover writes the prompt", rc == 0 and "next is **L01 Next thing**" in out and r"D:\kit" in out and (course / "HANDOVER.md").exists(), out)
+        step("make_handover names the course's last commit", "git repository; last commit" in out, out)
 
         # re-pin to a commit that has no tag: stage moves the working tree, preflight accepts it
         (repo / "src" / "PipelineBuilder.cs").write_text(SOURCE + "// v1.1\n", encoding="utf-8", newline="\n")
@@ -343,10 +365,32 @@ def main():
 
         rc, out = tool("coverage_check.py", "--summary", "--course", course)
         step("coverage_check reports sample folders that no S item teaches", rc == 1 and "UNTAUGHT: `demo/apps/one`" in out and "2 untaught" in out, out)
+        cfg = json.loads((course / "course.json").read_text(encoding="utf-8"))
+        cfg["coverage_units"][0]["skip"] = {"apps/two": "same scenario as one", "apps/gone": "renamed upstream", "apps/one/x": ""}
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check does not ask for a skipped sample, and reports a stale or unexplained skip",
+             rc == 1 and "UNTAUGHT: `demo/apps/one`" in out and "`demo/apps/two` has no" not in out and "1 skipped with a reason" in out
+             and "`demo/apps/gone` is not a unit at the pin" in out and "`demo/apps/one/x` is not a unit" in out, out)
+        cfg["coverage_units"][0]["skip"] = {"apps/two": "same scenario as one", "apps/one": " "}
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check rejects a skip without a reason", rc == 1 and "`demo/apps/one` has no reason" in out, out)
+        cfg["coverage_units"][0]["skip"] = {"apps/two": "same scenario as one"}
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--units", "--course", course)
+        step("coverage_check --units lists each candidate as taught or skipped with its reason",
+             rc == 0 and "teach   demo/apps/one  — no item yet" in out and "skip    demo/apps/two  — same scenario as one" in out, out)
+        rc, out = tool("scan_inventory.py", "--source", "demo", "--course", course)
+        step("scan_inventory shows each sample's plan", "| `demo/apps/two` | skip: same scenario as one |" in out and "| `demo/apps/one` | teach |" in out, out)
         cat.write_text(cat.read_text(encoding="utf-8").replace("## Part X", "## Part S: Samples\n\n### S01 · Two apps — lesson L01\n"
                        "Anchors: `demo/apps/one`, `demo/apps/two/app.txt`.\n\n## Part X"), encoding="utf-8")
         syl.write_text(syl.read_text(encoding="utf-8").replace("- Prerequisites: L00\n- Catalog duties: OWN none; USE none",
                        "- Prerequisites: L00\n- Catalog duties: OWN S01; USE none"), encoding="utf-8")
+        rc, out = tool("coverage_check.py", "--summary", "--course", course)
+        step("coverage_check rejects a skipped sample that an S item teaches", rc == 1 and "SKIPPED BUT TAUGHT: `demo/apps/two`" in out and "S01" in out, out)
+        del cfg["coverage_units"][0]["skip"]
+        (course / "course.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         rc, out = tool("coverage_check.py", "--summary", "--course", course)
         step("coverage_check accepts every unit once an assigned S item names it", rc == 0 and "0 untaught" in out, out)
         rc, out = tool("new_lesson.py", "L01", "--force", "--course", course)

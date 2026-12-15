@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.2.0 — 2026-12-16
+
+A course can teach a chosen subset of its samples, and every course is a git repository (first case: Aspire and
+the official aspire-samples, where many samples overlap). Additive: 2.1 courses keep working; `--git-only` adds git.
+
+- `coverage_units` → `skip`: `{"<folder>": "<reason>"}` leaves a candidate sample out on purpose. Every other
+  candidate must still be taught. `coverage_check.py --summary` fails on a skip with no reason, a skip that names no
+  sample at the pin (renamed or removed upstream), and an S item that names a skipped sample. New
+  `coverage_check.py --units`: each candidate as teach (with its S item) or skip (with its reason).
+  `scan_inventory.py`'s unit table has a Plan column. The selection logic lives once, in `kit.coverage_plan`.
+- Git: `new_course.py` runs `git init` and commits the scaffold (`--no-git` to opt out, `--git-only` for an
+  existing course); its `.gitignore` keeps out what `stage.py` rebuilds and now commits `.checks/`. New `commit.py`
+  for Phase 0 steps and other changes. `record_lesson.py` commits each recorded lesson (`--no-commit` to skip).
+  `preflight.py` reports the last commit and notes uncommitted work; the handover names the last commit.
+  A fallback identity is used when git has none, so a commit never fails for want of a name.
+- `TUTOR.md`: §7 "The course's history (git)" (when to commit, uncommitted work, going back without rewriting
+  history), Phase 0 steps 1, 6 and 8, §8.3 step 8, §9.9 (choosing samples).
+- `selftest.py`: 63 steps.
+
 ## 2.1.0 — 2026-11-28
 
 For frameworks whose official samples are a separate, untagged repository with applications in many languages

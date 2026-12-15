@@ -30,8 +30,9 @@ and, in every language (TypeScript/JavaScript, Python, Go, Java, C#):
   polyglot: OpenTelemetry                         OpenTelemetry imports and OTEL_* settings
   polyglot: fluent builder calls                  .addX( / .withX( / .AddX( / .WithX( chains outside C#
   polyglot: HTTP endpoints                        route registrations in Express, FastAPI/Flask, Go routers, Spring
-For each course.json "coverage_units" entry on a scanned source it also lists every unit (for example each sample
-folder) with its languages and its composition-root files, the raw material for one S item per unit (TUTOR.md §9.9).
+For each course.json "coverage_units" entry on a scanned source it also lists every candidate unit (for example each
+sample folder) with its plan (teach, or skip and why), its languages and its composition-root files: the list the
+learner chooses from, and the raw material for one S item per taught unit (TUTOR.md §9.9).
 A scan is a net, not a verdict: it has false positives and misses patterns that have no naming convention.
 Reading the source remains the author's job. Sources with role "samples" are scanned in full (only node_modules,
 bin, obj, dist and minified files are excluded); others exclude tests, samples and benchmarks.
@@ -41,7 +42,7 @@ import sys
 import subprocess
 from pathlib import Path
 
-from kit import Course, pop_course_arg, segment_match, tree_paths
+from kit import Course, coverage_plan, pop_course_arg, tree_paths
 
 CS = ["*.cs"]
 POLY = ["*.ts", "*.mts", "*.cts", "*.tsx", "*.js", "*.mjs", "*.cjs", "*.jsx", "*.vue", "*.svelte", "*.py", "*.go", "*.java", "*.kt"]
@@ -83,18 +84,19 @@ SAMPLES_EXCLUDE = r"/node_modules/|(^|/)(bin|obj|dist|build|\.venv|__pycache__)/
 
 
 def units_section(course, key, d, ref):
-    """Markdown listing every coverage unit of this source with its languages and composition-root files."""
+    """Markdown listing every candidate coverage unit of this source with its plan (teach, or skip and why), its
+    languages and its composition-root files."""
     paths = tree_paths(d, ref)
     md = []
-    for spec in course.cfg.get("coverage_units", []):
-        if spec["source"] != key:
+    for plan in coverage_plan(course):
+        if plan["source"] != key:
             continue
-        units = sorted({"/".join(p.split("/")[:n]) for p in paths for n in range(1, p.count("/") + 1)
-                        if any(segment_match("/".join(p.split("/")[:n]), g) for g in spec.get("dirs", []))
-                        and not any(segment_match("/".join(p.split("/")[:n]), x) for x in spec.get("exclude", []))})
-        md += [f"### Coverage units ({spec.get('kind', 'S')} items) — {len(units)}", "",
-               "| Unit | Files | Languages | Composition root and entry files |", "|---|---|---|---|"]
-        for u in units:
+        units = sorted(plan["teach"] + list(plan["skip"]))
+        md += [f"### Coverage units ({plan['kind']} items) — {len(units)} candidates, {len(plan['teach'])} to teach, "
+               f"{len(plan['skip'])} skipped", "",
+               "| Unit | Plan | Files | Languages | Composition root and entry files |", "|---|---|---|---|---|"]
+        for unit in units:
+            u = unit[len(key) + 1:]
             files = [p for p in paths if p.startswith(u + "/") and not re.search(SAMPLES_EXCLUDE, p)]
             langs = {}
             for p in files:
@@ -102,11 +104,12 @@ def units_section(course, key, d, ref):
                 if ext in LANG:
                     langs[LANG[ext]] = langs.get(LANG[ext], 0) + 1
             roots = [p[len(u) + 1:] for p in files if re.search(ROOTS, p)]
-            md.append(f"| `{key}/{u}` | {len(files)} | {', '.join(f'{k} {v}' for k, v in sorted(langs.items(), key=lambda kv: -kv[1]))} | "
+            how = f"skip: {plan['skip'][unit]}" if unit in plan["skip"] else "teach"
+            md.append(f"| `{unit}` | {how} | {len(files)} | {', '.join(f'{k} {v}' for k, v in sorted(langs.items(), key=lambda kv: -kv[1]))} | "
                       f"{', '.join('`' + r + '`' for r in roots[:8])}{' …' if len(roots) > 8 else ''} |")
+        md += [f"- {x}" for x in plan["problems"]]
         md.append("")
     return md
-
 
 
 def main():

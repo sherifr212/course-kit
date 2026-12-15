@@ -18,6 +18,8 @@ any lesson is written.
 | Start a course | Paste `prompts/NEW-COURSE.md` into a new conversation, with the five values filled in |
 | Get the next lesson | Say "Continue" |
 | Move to a fresh conversation | Say "handover", then paste what you get into the new conversation |
+| Save the course's state now | `python tools/commit.py -m "Course: <what>" --course <folder>` (lessons commit themselves) |
+| Go back to an earlier state | Ask; the course folder is a git repository (TUTOR.md §7, "The course's history") |
 | Check the kit works on this machine | `python tools/selftest.py` |
 | Change a rule for all courses | Edit `TUTOR.md`; add a line to `CHANGELOG.md` |
 | Change a rule for one course | Edit that course's `COURSE.md` |
@@ -42,7 +44,8 @@ run without arguments.
 
 | Tool | Purpose |
 |---|---|
-| `new_course.py` | Create a course folder from the templates |
+| `new_course.py` | Create a course folder from the templates, as a git repository with a first commit (`--git-only` adds git to an older course) |
+| `commit.py` | Commit the course folder's state (after each Phase 0 step, or any change outside a lesson) |
 | `discover.py` | Find packages, the version to teach, commit-verified tags, and dependencies; pin untagged samples and docs repositories to a branch's head commit; writes the plan drafts |
 | `fetch_learn_docs.py` | Mirror a Microsoft Learn docset as Markdown, filtered to one language; resumable |
 | `stage.py` | Clone the pinned sources and check their working trees out at the pins, produce generated sources (e.g. a CLI-generated SDK), mirror docs, build the compile-check project and every language profile, prove a build |
@@ -52,10 +55,10 @@ run without arguments.
 | `lesson_quotes.py` | Expand `@@QUOTE` markers (refusing unfinished or malformed sources) and verify every quoted block and line reference against the pinned source, including that each citation's sentence names a member found in the cited lines |
 | `compile_check.py` | Build (and optionally run) each illustrative snippet against the pinned packages, with a profile per language or project kind |
 | `lang/pycheck.py` | The Python profiles' check: the snippet parses and every import resolves |
-| `coverage_check.py` | Check a lesson against the catalog items assigned to it, the syllabus duties against the catalog, and that every sample is taught |
+| `coverage_check.py` | Check a lesson against the catalog items assigned to it, the syllabus duties against the catalog, and that every sample is taught or skipped with a reason (`--units` lists them) |
 | `check_diagrams.py` | Lint every Mermaid diagram and render it with the Mermaid CLI |
 | `check_lesson.py` | Run all checks on a lesson (structure, Practice numbering, template parts of owned items, quotes, compile, coverage, diagrams) and record the result |
-| `record_lesson.py` | Update progress, glossary and catalog after a checked lesson |
+| `record_lesson.py` | Update progress, glossary and catalog after a checked lesson, and commit it |
 | `make_handover.py` | Generate the prompt for a fresh conversation, on request |
 | `selftest.py` | Offline test of the kit against a small generated fixture |
 

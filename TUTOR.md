@@ -140,7 +140,8 @@ recording a course decision in `progress.md`.
 
 The learner gives a technology name, its repositories and a documentation site. Everything else is researched.
 
-1. **Scaffold.** `new_course.py` creates the course folder from the templates.
+1. **Scaffold.** `new_course.py` creates the course folder from the templates as a git repository with a first
+   commit (see "The course's history" below).
 2. **Discover.** `discover.py` finds the packages, the version to teach, the exact commit each package was built
    from (read from the package's own metadata, not guessed), the tag that points at it, and the direct dependencies
    with their repositories, tags and commits. It writes `plan/DISCOVERY.md` and `plan/course.draft.json`. Give
@@ -156,9 +157,12 @@ The learner gives a technology name, its repositories and a documentation site. 
 5. **Stage.** Save the approved draft as `course.json` and run `stage.py`. Every row of its check table must be ok.
    Before that, add what the material needs: a `generated` source for any code the framework's tools generate
    instead of committing, a compile-check profile and a `tools` entry for every language a lesson will show
-   illustrative code in, and `coverage_units` for a samples source (every sample folder, §9.9).
+   illustrative code in, and `coverage_units` for a samples source (every candidate sample folder, §9.9).
 6. **Inventory.** Run `scan_inventory.py` (with `--source <key>` for every source to scan: the samples too), read
-   what it finds, and build `catalog.md` (§9.1), with one S item per coverage unit.
+   what it finds, and build `catalog.md` (§9.1), with one S item per coverage unit that is taught. When a course
+   teaches a chosen subset of its samples, this is where it is chosen: give the learner `coverage_check.py --units`
+   (every candidate, with its languages from the scan) and a proposal of which to teach and why the others are left
+   out; record each sample left out in `coverage_units` → `skip` with its reason, and the choice in `progress.md`.
 7. **Plan.** Write `syllabus.md` (modules → lessons, each with objectives, prerequisites, primary source files,
    depth, and its catalog duties) and fill `COURSE.md` and `progress.md`.
 8. **Approval gate. Stop here.** Give the learner a one-page plan: pins and how each was verified, dependencies
@@ -168,6 +172,7 @@ The learner gives a technology name, its repositories and a documentation site. 
    `Status:` line of `syllabus.md` with `Status: Approved <date>`; `make_handover.py` reads that line. Before the
    gate, `coverage_check.py --summary` must pass: every item has a lesson, and every syllabus entry's
    `Catalog duties: OWN …; USE …` line agrees with the catalog headings.
+   Commit after each step (`commit.py -m "Phase 0: <step>"`), and the approval as `Phase 0: plan approved`.
 9. **Pilot.** The first lesson doubles as a smoke test of the whole pipeline.
 
 ### Each teaching turn
@@ -182,6 +187,25 @@ Each tool call costs a round trip. When several reads are independent (files to 
 and a `preflight`), issue them together in one step rather than one after another. Read a file once, in full or in
 the ranges you need, instead of in many small slices. Let the tools do mechanical work (pins, quotes, skeletons,
 checks) instead of reproducing it by hand.
+
+### The course's history (git)
+
+Every course folder is a git repository (`new_course.py` creates it; `new_course.py --git-only` adds one to an older
+course), so the learner can return to any earlier state of the course. Its `.gitignore` keeps out what `stage.py`
+rebuilds from `course.json` (`_sources/`, `tools/compile-check/`, dependency folders); everything else is committed:
+memory files, `course.json`, plan, catalog, docs mirrors, generated sources, `lesson-src/`, `lessons/`, `.checks/`.
+
+- **When to commit.** After each Phase 0 step, `commit.py -m "Phase 0: <step>"`. Each lesson is committed by
+  `record_lesson.py` ("<ID> <title>: lesson recorded"). Any other change (a Q&A, a course decision, a re-pin, a
+  workflow fix) with `commit.py -m "Course: <what>"`. One commit per finished unit of work; never a commit of a
+  half-written lesson, except when the learner asks to save work in flight.
+- **Uncommitted work at the start of a turn** (preflight's "course history" note) is the trace of an interrupted
+  turn: decide, as for a stale draft (LESSONS-LEARNED S8), whether to finish it or ask the learner to discard it.
+- **Going back.** Only at the learner's request. Show what would change (`git log`, `git diff <commit>`), then
+  restore with a new commit (`git revert`, or `git checkout <commit> -- <paths>` followed by `commit.py`). Never
+  rewrite history (no `reset --hard` of committed work, no rebase, no force). After restoring, run `stage.py` when
+  `course.json` changed, because the sources it pins are not in git.
+- **The kit** is a git repository too; kit changes (§10) are committed there with the CHANGELOG line.
 
 ### When the learner asks a question
 
@@ -263,7 +287,7 @@ referenced with a relative path. Nothing is published elsewhere and no HTML is p
    reference that resolves to the wrong file passes silently unless you read the list.
 7. If you changed the lesson, repeat 5–6. Never edit `lessons/<f>.md` directly; edit the source and expand again.
 8. Write `lesson-src/<ID>.record.json` and run `record_lesson.py` on it. It refuses a lesson that was not checked,
-   was changed after the check, or is not the one "Next:" names.
+   was changed after the check, or is not the one "Next:" names, and commits the course when it records.
 9. If any file was copied between machines, compare checksums on both sides and copy again until they match.
 10. Chat reply: the short note of §7.
 
@@ -454,10 +478,16 @@ material uses it.
 
 ### 9.9 Sample walkthrough (items S)
 
-When a course has a samples source, every sample is taught: `course.json` `coverage_units` lists the folders that
-are samples, `scan_inventory.py` lists each with its languages and entry files, the catalog gets one S item per
-sample whose anchors name its folder (`` `samples/samples/aspire-shop` ``), and `coverage_check.py --summary` fails
-while any sample has no assigned S item. A lesson that owns S items is a walkthrough of a real application: it
+When a course has a samples source, every sample is either taught or left out on purpose: `course.json`
+`coverage_units` lists the folders that are candidate samples (`dirs`, minus `exclude` for folders that are not
+samples at all), and its `skip` maps each sample the learner chose to leave out to the reason
+(`"samples/foo": "same scenario as aspire-shop, in Go"`). `scan_inventory.py` lists every candidate with its plan,
+languages and entry files; `coverage_check.py --units` lists each as teach (with the S item that names it) or skip
+(with the reason). The catalog gets one S item per taught sample whose anchors name its folder
+(`` `samples/samples/aspire-shop` ``), and `coverage_check.py --summary` fails while a taught sample has no assigned
+S item, while an S item names a skipped sample, and while a skip entry is not a sample at the pin or has no reason
+(so a sample that appears or is renamed at a new pin forces a decision). Skipped samples may still be quoted in a
+lesson as an occurrence of something; they only get no walkthrough. A lesson that owns S items is a walkthrough of a real application: it
 applies the framework items earlier lessons taught (USE them, "see L07") and teaches what only the sample shows.
 
 1. **What it demonstrates.** The scenario, the features it exercises, and why the sample exists.

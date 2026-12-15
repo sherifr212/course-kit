@@ -11,7 +11,8 @@ Start a new course with my course kit.
 - Repositories: <one or more git URLs; the first is the technology's own>
 - Repositories without release tags: <key=URL@branch for each samples or docs repository pinned to a branch's head
   commit, e.g. samples=https://github.com/org/samples@main; leave empty if none>
-- Samples to teach one by one: <the samples repository key and which folders are samples, e.g. samples: samples/*>
+- Samples to teach one by one: <the samples repository key and which folders are samples, e.g. samples: samples/*;
+  add "propose which to teach" when only some should be taught, or name them>
 - Documentation: <site URL or docs repository; leave empty if it lives in the repositories above>
 - Kit folder on my computer: <path, e.g. D:\repo\course-kit>
 - Course folder to create: <path, e.g. D:\repo\<technology>-study>
@@ -28,8 +29,9 @@ What I want you to do:
    kit's `TUTOR.md` in full and `LESSONS-LEARNED.md`. They are the rules; follow them exactly.
 2. Run Phase 0 from `TUTOR.md` §7, with the kit's tools, where the tools run (my computer):
    `new_course.py` → `discover.py` → decide which dependencies to mirror → mirror the docs → `stage.py` →
-   `scan_inventory.py` and build `catalog.md` → write `syllabus.md`, `COURSE.md`, `progress.md` →
-   `coverage_check.py --summary` passes.
+   `scan_inventory.py` → choose with me which samples to teach (`coverage_check.py --units`) → build `catalog.md` →
+   write `syllabus.md`, `COURSE.md`, `progress.md` → `coverage_check.py --summary` passes. The course folder is a
+   git repository from the start; commit after each step.
 3. If any tool prints STOP (a host that is not allowed, a missing tool, a folder that is not connected), report
    exactly what it printed and wait for me. Do not work around it.
 4. Stop at the approval gate and give me the one-page plan: pins and how each was verified, dependencies mirrored

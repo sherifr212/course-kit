@@ -9,7 +9,7 @@ source (made from the current pin and tool version, unedited), every compile-che
 present) and the course's memory files. Prints a table.
 Exit 0: everything is ready. Exit 2: STOP — at least one item needs the learner (a missing tool, a host that is not
 allowed, a folder that is not connected). The rule is to report the table and wait, never to work around it.
-Rows marked "note" don't stop: a branch-tracked source whose branch has new commits since its pin is a note
+Rows marked "note" don't stop: uncommitted work in the course's git repository, and a branch-tracked source whose branch has new commits since its pin is a note
 (new commits are not taught until an upgrade lesson re-pins, TUTOR.md §8.4).
 """
 import json
@@ -19,8 +19,8 @@ import sys
 import urllib.error
 import urllib.request
 
-from kit import (Course, find_cmd, find_tool, generated_problems, pin_ref, pin_rev, pop_course_arg, run, tool_version,
-                 version_tuple, working_tree)
+from kit import (Course, find_cmd, find_tool, generated_problems, git_state, pin_ref, pin_rev, pop_course_arg, run,
+                 tool_version, version_tuple, working_tree)
 
 rows = []
 
@@ -51,6 +51,14 @@ def main():
     row("python", sys.version_info >= (3, 9), sys.version.split()[0], "install Python 3.9 or newer")
     git = find_tool("git")
     row("git", bool(git), git or "missing", "install git")
+    state = git_state(course.root) if git else None
+    if state is None:
+        row("course history", "note", "the course folder is not a git repository",
+            "add one with new_course.py --git-only --course <course> (TUTOR.md §7, \"The course's history\")")
+    else:
+        last, dirty = state
+        row("course history", True if not dirty else "note", f"last commit {last}" + (f"; {dirty} uncommitted path(s)" if dirty else ""),
+            "uncommitted work: finish it and commit (commit.py or record_lesson.py), or ask the learner before discarding it")
     cc = cfg.get("compile_check")
     if cc and (cc.get("packages") is not None or cc.get("sdk")):
         dotnet = find_tool("dotnet", cc.get("dotnet_candidates", ["/tmp/dotnet/dotnet"]))

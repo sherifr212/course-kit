@@ -351,3 +351,84 @@ def http_get(url, headers=None, retries=4, timeout=60, user_agent="course-kit/1 
 
 def http_json(url, **kw):
     return json.loads(http_get(url, **kw)[0].decode("utf-8-sig"))
+
+
+# ---- coverage units: which folders (samples) must be taught, and which are skipped with a reason -----------------
+def coverage_plan(course):
+    """One dict per course.json "coverage_units" entry:
+        {"kind", "source", "teach": ['key/unit', ...], "skip": {'key/unit': reason}, "problems": [...]}
+
+    Candidates are the folders of the source at its pin that match "dirs" and not "exclude" ("exclude" is for folders
+    that are not units at all, such as a grouping folder). "skip" maps a candidate, written like "dirs" (relative to
+    the source), to the reason it is not taught. Every other candidate must be taught. A skip entry that is not a
+    candidate (a sample renamed or removed at a new pin) or has no reason is a problem, so a decision never goes stale
+    silently, and a sample that appears at a new pin is untaught until someone decides.
+    """
+    plans = []
+    for spec in course.cfg.get("coverage_units", []):
+        key = spec["source"]
+        dirs = tree_dirs(tree_paths(course.source_dir(key), course.pin_commit(key) or "HEAD"))
+        cands = sorted(d for d in dirs if any(segment_match(d, g) for g in spec.get("dirs", []))
+                       and not any(segment_match(d, x) for x in spec.get("exclude", [])))
+        skip_cfg = {k.strip("/"): (v or "").strip() for k, v in spec.get("skip", {}).items()}
+        problems = [f"coverage_units skip `{key}/{u}` is not a unit at the pin (renamed or removed?)" for u in skip_cfg if u not in cands]
+        problems += [f"coverage_units skip `{key}/{u}` has no reason" for u, why in skip_cfg.items() if not why]
+        plans.append({"kind": spec.get("kind", "S"), "source": key,
+                      "teach": [f"{key}/{u}" for u in cands if u not in skip_cfg],
+                      "skip": {f"{key}/{u}": skip_cfg[u] for u in cands if u in skip_cfg},
+                      "problems": problems})
+    return plans
+
+
+# ---- git: every course folder is a git repository, so any state of the course can be restored -------------------
+def git_repo(root):
+    """True when root is the top of a git work tree (the course's own repository, not a parent's)."""
+    r = run(["git", "-C", str(root), "rev-parse", "--show-toplevel"])
+    return r.returncode == 0 and Path(r.stdout.strip()).resolve() == Path(root).resolve()
+
+
+def git_args(root):
+    """git -C root, with a fallback identity when none is configured, so a commit never fails for want of a name."""
+    args = ["git", "-C", str(root)]
+    if not run(args + ["config", "user.email"]).stdout.strip():
+        args += ["-c", "user.name=course-kit", "-c", "user.email=course-kit@localhost"]
+    return args
+
+
+def git_commit(root, message):
+    """Stage everything (honouring .gitignore) and commit. Returns the short commit id, or "" when nothing changed.
+    Raises RuntimeError when the commit fails."""
+    args = git_args(root)
+    r = run(args + ["add", "-A"])
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip()[:300])
+    if run(args + ["diff", "--cached", "--quiet"]).returncode == 0:
+        return ""
+    r = run(args + ["commit", "-q", "-m", message])
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip()[:300])
+    return run(args + ["rev-parse", "--short", "HEAD"]).stdout.strip()
+
+
+def git_state(root):
+    """(last commit 'abc1234 subject', number of uncommitted paths), or None when root is not a course repository."""
+    if not git_repo(root):
+        return None
+    last = run(["git", "-C", str(root), "log", "-1", "--format=%h %s"]).stdout.strip() or "(no commits)"
+    dirty = [l for l in run(["git", "-C", str(root), "status", "--porcelain"]).stdout.splitlines() if l.strip()]
+    return last, len(dirty)
+
+
+COURSE_GITIGNORE = """# Rebuilt by stage.py from course.json; never committed
+_sources/
+tools/compile-check/
+**/node_modules/
+**/.venv/
+**/bin/
+**/obj/
+__pycache__/
+*.pyc
+# Docs mirror scratch
+**/_raw/
+*.part
+"""

@@ -1,5 +1,5 @@
 {
-  "kit_version": "2.1",
+  "kit_version": "2.2",
   "course": {
     "id": "example-polyglot",
     "title": "Example framework with polyglot samples",
@@ -96,7 +96,10 @@
       "exclude": [
         "samples/terminals"
       ],
-      "kind": "S"
+      "kind": "S",
+      "skip": {
+        "samples/terminals/go-terminal": "same scenario as samples/terminals/node-terminal; Go is covered by samples/go-app"
+      }
     }
   ],
   "tools": {
@@ -301,7 +304,7 @@
   "_notes": [
     "A polyglot course: the framework is pinned by tag; the samples and docs repositories have no release tags, so each is pinned to its branch head's commit with the branch recorded (discover.py --branch-source).",
     "gen-sdk is code the framework's CLI generates for non-C# composition roots and never commits; stage.py runs the command in a temporary copy of each unit and keeps the output with checksums. Cite it as gen-sdk/<unit>/<file>.",
-    "coverage_units: every sample folder must be named by an assigned S item (coverage_check.py --summary).",
+    "coverage_units: every candidate sample folder must be named by an assigned S item, unless 'skip' leaves it out with a reason (coverage_check.py --summary, --units).",
     "tools: preflight checks each command and its version (expect = substring of the version line, min = lowest version).",
     "compile_check: the top level is the default C# profile; profiles add languages and project kinds. The fence picks one: ```python, or ```ts ts-apphost. Placeholders: {file} {dir} {python} {venv_python} {kit}; snippet {java_path}.",
     "sdk_from: take the .NET SDK from the samples' global.json when the framework builds itself with a newer SDK."

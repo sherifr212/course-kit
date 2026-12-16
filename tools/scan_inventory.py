@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Scan the pinned sources for the constructs the coverage catalog is built from (C#, plus the other languages of a
-polyglot course).
+"""Scan the pinned sources for the constructs the coverage catalog is built from (C# sources).
 
   scan_inventory.py [--course DIR] [--source KEY ...] [--path PREFIX] [--out FILE]
 
@@ -25,31 +24,15 @@ It finds, with `git grep` at the pinned tag (so nothing depends on the working t
   experimental        [Experimental("ID")] ids
   disposal            IAsyncDisposable / IDisposable implementations
   events and streams  IAsyncEnumerable<T> returning public members, event declarations, Channel<T>
-and, in every language (TypeScript/JavaScript, Python, Go, Java, C#):
-  polyglot: configuration from the environment   process.env, os.environ/getenv, os.Getenv, System.getenv, ...
-  polyglot: OpenTelemetry                         OpenTelemetry imports and OTEL_* settings
-  polyglot: fluent builder calls                  .addX( / .withX( / .AddX( / .WithX( chains outside C#
-  polyglot: HTTP endpoints                        route registrations in Express, FastAPI/Flask, Go routers, Spring
-For each course.json "coverage_units" entry on a scanned source it also lists every candidate unit (for example each
-sample folder) with its plan (teach, or skip and why), its languages and its composition-root files: the list the
-learner chooses from, and the raw material for one S item per taught unit (TUTOR.md §9.9).
 A scan is a net, not a verdict: it has false positives and misses patterns that have no naming convention.
-Reading the source remains the author's job. Sources with role "samples" are scanned in full (only node_modules,
-bin, obj, dist and minified files are excluded); others exclude tests, samples and benchmarks.
+Reading the source remains the author's job.
 """
 import re
 import sys
 import subprocess
 from pathlib import Path
 
-from kit import Course, coverage_plan, pop_course_arg, tree_paths
-
-CS = ["*.cs"]
-POLY = ["*.ts", "*.mts", "*.cts", "*.tsx", "*.js", "*.mjs", "*.cjs", "*.jsx", "*.vue", "*.svelte", "*.py", "*.go", "*.java", "*.kt"]
-LANG = {".cs": "C#", ".ts": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript", ".tsx": "TypeScript", ".js": "JavaScript",
-        ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript", ".vue": "Vue", ".svelte": "Svelte", ".py": "Python",
-        ".go": "Go", ".java": "Java", ".kt": "Kotlin", ".sql": "SQL", ".razor": "Razor", ".bicep": "Bicep"}
-ROOTS = r"(^|/)(apphost\.\w+|AppHost\.cs|Program\.cs|main\.go|main\.py|app\.py|index\.[jt]s|server\.[jt]s|Application\.java|docker-compose\.ya?ml|Dockerfile|aspire\.config\.json)$"
+from kit import Course, pop_course_arg
 
 SCANS = [
     ("builders: classes", r"Builder", r"(class|record|struct|interface)\s+\w*Builder\b"),
@@ -72,44 +55,7 @@ SCANS = [
     ("disposal", r"Disposable", r"class\s+\w+[^{;]*\bI(Async)?Disposable\b"),
     ("events and streams", r"(IAsyncEnumerable<|public event |Channel<)", r"public\s+[^=;{(]*IAsyncEnumerable<[^(]*\(|public\s+event\s+|Channel<\w+>"),
     ("null objects and singletons", r"(class (Null|NoOp|Noop|Empty)|static .*(Default|Instance|Empty))", r"class\s+(Null|NoOp|Noop|Empty)\w+|public\s+static\s+[\w<>?]+\s+(Default|Instance|Empty)\s*({|=>|=)"),
-    ("polyglot: configuration from the environment", r"(process\.env|os\.environ|os\.getenv|os\.Getenv|LookupEnv|System\.getenv|GetEnvironmentVariable|import\.meta\.env)",
-     r"process\.env|os\.environ|os\.getenv|os\.Getenv|os\.LookupEnv|System\.getenv|GetEnvironmentVariable|import\.meta\.env", POLY + CS),
-    ("polyglot: OpenTelemetry", r"([Oo]pen[Tt]elemetry|opentelemetry|OTEL_)", r"([Oo]pen[Tt]elemetry|opentelemetry|OTEL_)", POLY),
-    ("polyglot: fluent builder calls", r"\.(add|with|wait|Add|With|Wait)[A-Z]", r"\.(add|with|wait|Add|With|Wait)[A-Z]\w*\(", POLY),
-    ("polyglot: HTTP endpoints", r"(@app\.|app\.(get|post|put|delete)\(|router\.|@(Get|Post|Put|Delete|Request)Mapping|HandleFunc|\.(GET|POST)\()",
-     r"@app\.(get|post|put|delete|route)\b|\b(app|router)\.(get|post|put|delete|patch|use)\(|@(Get|Post|Put|Delete|Request)Mapping|HandleFunc\(|\.(Get|Post|GET|POST)\(\s*\"", POLY),
 ]
-SCANS = [s if len(s) == 4 else (*s, CS) for s in SCANS]
-SAMPLES_EXCLUDE = r"/node_modules/|(^|/)(bin|obj|dist|build|\.venv|__pycache__)/|\.min\.js$|/wwwroot/lib/"
-
-
-def units_section(course, key, d, ref):
-    """Markdown listing every candidate coverage unit of this source with its plan (teach, or skip and why), its
-    languages and its composition-root files."""
-    paths = tree_paths(d, ref)
-    md = []
-    for plan in coverage_plan(course):
-        if plan["source"] != key:
-            continue
-        units = sorted(plan["teach"] + list(plan["skip"]))
-        md += [f"### Coverage units ({plan['kind']} items) — {len(units)} candidates, {len(plan['teach'])} to teach, "
-               f"{len(plan['skip'])} skipped", "",
-               "| Unit | Plan | Files | Languages | Composition root and entry files |", "|---|---|---|---|---|"]
-        for unit in units:
-            u = unit[len(key) + 1:]
-            files = [p for p in paths if p.startswith(u + "/") and not re.search(SAMPLES_EXCLUDE, p)]
-            langs = {}
-            for p in files:
-                ext = "." + p.rsplit(".", 1)[-1] if "." in p.rsplit("/", 1)[-1] else ""
-                if ext in LANG:
-                    langs[LANG[ext]] = langs.get(LANG[ext], 0) + 1
-            roots = [p[len(u) + 1:] for p in files if re.search(ROOTS, p)]
-            how = f"skip: {plan['skip'][unit]}" if unit in plan["skip"] else "teach"
-            md.append(f"| `{unit}` | {how} | {len(files)} | {', '.join(f'{k} {v}' for k, v in sorted(langs.items(), key=lambda kv: -kv[1]))} | "
-                      f"{', '.join('`' + r + '`' for r in roots[:8])}{' …' if len(roots) > 8 else ''} |")
-        md += [f"- {x}" for x in plan["problems"]]
-        md.append("")
-    return md
 
 
 def main():
@@ -127,19 +73,15 @@ def main():
         else:
             sys.exit(__doc__)
     keys = keys or [k for k, s in course.sources.items() if s["kind"] == "git" and s.get("role") == "primary"]
-    default_exclude = course.cfg.get("scan_exclude", r"(^|/)(tests?|samples?|benchmarks?|demos?|examples?)/|\.Tests?/|/obj/|/bin/")
+    exclude = re.compile(course.cfg.get("scan_exclude", r"(^|/)(tests?|samples?|benchmarks?|demos?|examples?)/|\.Tests?/|/obj/|/bin/"), re.I)
     md = ["# Inventory scan", "", f"Pin set {course.pins['name']}. Raw matches for building catalog.md; see the tool's help for what each group means.", ""]
     total = 0
     for key in keys:
         d, tag = course.source_dir(key), course.ref_for(key)
-        src = course.sources[key]
-        exclude = re.compile(src.get("scan_exclude", SAMPLES_EXCLUDE if src.get("role") == "samples" else default_exclude), re.I)
         md += [f"## Source `{key}` at `{tag}`", ""]
-        md += units_section(course, key, d, tag)
-        for title, prefilter, pattern, globs in SCANS:
+        for title, prefilter, pattern in SCANS:
             # git grep narrows with a portable POSIX pattern; Python applies the exact pattern.
-            specs = [(prefix.rstrip("/") + "/" + g) if prefix else g for g in globs]
-            cmd = ["git", "-C", str(d), "grep", "-n", "-I", "-E", prefilter, tag, "--", *specs]
+            cmd = ["git", "-C", str(d), "grep", "-n", "-I", "-E", prefilter, tag, "--", (prefix.rstrip("/") + "/*.cs") if prefix else "*.cs"]
             r = subprocess.run(cmd, capture_output=True)
             stdout = r.stdout.decode("utf-8", errors="replace")
             exact = re.compile(pattern)

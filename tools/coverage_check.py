@@ -4,11 +4,7 @@
   coverage_check.py <lesson-id> <lesson.md> [--course DIR]
   coverage_check.py --list <lesson-id>        items assigned to a lesson (OWN = teach fully, USE = apply and link back)
   coverage_check.py --summary                 items per lesson, items with no lesson, lessons not in the syllabus,
-                                              every syllabus entry whose "Catalog duties" disagree with the catalog, and
-                                              every coverage unit (course.json "coverage_units", e.g. each sample folder)
-                                              that is not skipped and that no assigned item of its kind names as an anchor
-  coverage_check.py --units                   every candidate unit: teach (with the item that names it) or skip (with the
-                                              reason from course.json coverage_units "skip")
+                                              and every syllabus entry whose "Catalog duties" disagree with the catalog
 
 Catalog headings (machine format, do not change):
     ### B01 · Title — lesson P04, L02          #### B01.G3 · Title — lesson P04
@@ -40,8 +36,6 @@ TEMPLATES = {
                                            "Extension", "Misuse"]),
     "P": ("pattern item, TUTOR.md §9.6", ["Intent", "Forces", "Participants", "Occurrences", "Use it yourself",
                                          "Philosophy", "Misuse"]),
-    "S": ("sample walkthrough, TUTOR.md §9.9", ["What it demonstrates", "Architecture", "Composition root",
-                                               "Every project", "Running it", "Variations"]),
 }
 
 
@@ -51,51 +45,6 @@ def template_of(item_id):
         return None
     k = item_id[0]
     return "P" if k in "ADEFX" else (k if k in TEMPLATES else None)
-
-
-def sections(course):
-    """{item id: text of its catalog section}, to find the anchors an item names."""
-    text = read_norm(course.root / course.cfg.get("catalog", "catalog.md"))
-    out, cur = {}, None
-    for line in text.split("\n"):
-        m = re.match(r"^#{3,4} (" + ID + r") · ", line)
-        if m:
-            cur = m.group(1)
-            out[cur] = []
-        elif re.match(r"^#{2} |^---\s*$", line):
-            cur = None
-        elif cur:
-            out[cur].append(line)
-    return {k: "\n".join(v) for k, v in out.items()}
-
-
-def coverage_units(course):
-    """[(kind, 'key/unit')] for every unit course.json "coverage_units" says must be taught: each candidate folder of a
-    source (every sample of a samples repository, for example) that is not skipped with a reason."""
-    from kit import coverage_plan
-    return [(p["kind"], u) for p in coverage_plan(course) for u in p["teach"]]
-
-
-def unit_pattern(unit):
-    return re.compile("`" + re.escape(unit) + r"(?:/[^`]*)?`")
-
-
-def unit_owners(course, items):
-    """{'key/unit': [ids of assigned items of the unit's kind whose section names it]} for every candidate unit."""
-    from kit import coverage_plan
-    secs = sections(course)
-    assigned = {i for i, _, ls in items if ls}
-    out = {}
-    for p in coverage_plan(course):
-        for u in p["teach"] + list(p["skip"]):
-            pat = unit_pattern(u)
-            out[u] = [i for i in secs if i.startswith(p["kind"]) and i in assigned and pat.search(secs.get(i, ""))]
-    return out
-
-
-def untaught_units(course, items):
-    owners = unit_owners(course, items)
-    return [(kind, u) for kind, u in coverage_units(course) if not owners.get(u)]
 
 
 def syllabus(course):
@@ -188,40 +137,7 @@ def main():
         for e in errs:
             print("  DUTIES:", e)
         print(f"syllabus duties: {len(syl)} lessons, {len(errs)} disagreement(s)")
-        from kit import coverage_plan
-        plans = coverage_plan(course)
-        owners = unit_owners(course, items)
-        untaught = untaught_units(course, items)
-        for kind, unit in untaught:
-            print(f"  UNTAUGHT: `{unit}` has no {kind} item with a lesson that names it as an anchor"
-                  " (teach it, or skip it with a reason in course.json coverage_units)")
-        clash = [(u, owners[u]) for p in plans for u in p["skip"] if owners.get(u)]
-        for unit, ids in clash:
-            print(f"  SKIPPED BUT TAUGHT: `{unit}` is skipped in course.json, yet {', '.join(ids)} names it")
-        unit_problems = [x for p in plans for x in p["problems"]]
-        for x in unit_problems:
-            print("  UNITS:", x)
-        if plans:
-            teach = sum(len(p["teach"]) for p in plans)
-            skip = sum(len(p["skip"]) for p in plans)
-            print(f"coverage units: {teach + skip} candidates, {teach} to teach, {skip} skipped with a reason, {len(untaught)} untaught")
-        sys.exit(1 if loose or dup or absent or errs or untaught or clash or unit_problems else 0)
-    if argv[0] == "--units":
-        from kit import coverage_plan
-        plans = coverage_plan(course)
-        if not plans:
-            sys.exit("course.json has no coverage_units")
-        owners = unit_owners(course, items)
-        for p in plans:
-            print(f"## {p['source']} ({p['kind']} items): {len(p['teach'])} to teach, {len(p['skip'])} skipped")
-            for u in sorted(p["teach"] + list(p["skip"])):
-                if u in p["skip"]:
-                    print(f"  skip    {u}  — {p['skip'][u]}" + (f"  (but named by {', '.join(owners[u])})" if owners.get(u) else ""))
-                else:
-                    print(f"  teach   {u}  — " + (", ".join(owners[u]) if owners.get(u) else "no item yet"))
-            for x in p["problems"]:
-                print("  UNITS:", x)
-        return
+        sys.exit(1 if loose or dup or absent or errs else 0)
     if argv[0] == "--list" and len(argv) == 2:
         for i, t, ls in items:
             if argv[1] in ls:

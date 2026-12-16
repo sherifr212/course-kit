@@ -2,8 +2,7 @@
 """Research the pins for a new course from a technology's repositories and NuGet packages.
 
   discover.py --name "<technology>" --repo <git url> [--repo <git url> ...]
-              [--package <NuGet id> ...] [--version <x.y.z>] [--prerelease] [--docs <url>]
-              [--branch-source <key>=<git url>@<branch> ...] --out <folder>
+              [--package <NuGet id> ...] [--version <x.y.z>] [--prerelease] [--docs <url>] --out <folder>
 
 What it does (nothing here is a guess unless the report marks it NEEDS CONFIRMATION):
   1. Lists every tag of each repository (git ls-remote).
@@ -16,10 +15,6 @@ What it does (nothing here is a guess unless the report marks it NEEDS CONFIRMAT
   5. Lists the direct dependencies of those packages with the versions they require, and repeats step 4 for each,
      grouped by repository, so you can choose which dependency sources to mirror.
   6. Checks the documentation URL: for learn.microsoft.com it finds the docset's table of contents.
-  7. For each --branch-source (a repository with no release tags, such as a samples or docs repository that keeps
-     its current version on a branch): reads the branch's head commit, its date and subject, and adds it as a
-     source pinned to that commit with the branch recorded. Which branch matches the version is a judgement, so
-     the report marks it NEEDS CONFIRMATION and lists the repository's branches that look like release branches.
 
 Writes <out>/discovery.json (everything found), <out>/DISCOVERY.md (the tables to review) and
 <out>/course.draft.json (a starting course.json for the chosen pins). It changes nothing else.
@@ -90,7 +85,7 @@ def nuspec(pkg, ver):
     deps = {}
     groups = meta.findall(f"{p('dependencies')}/{p('group')}", ns)
     flat = meta.findall(f"{p('dependencies')}/{p('dependency')}", ns)
-    chosen = sorted(groups, key=lambda g: tfm_key(g.get("targetFramework", "")))[-1:] if groups else []
+    chosen = sorted(groups, key=lambda g: g.get("targetFramework", ""))[-1:] if groups else []
     for d in (chosen[0].findall(p("dependency"), ns) if chosen else flat):
         deps[d.get("id")] = d.get("version", "")
     return {
@@ -100,38 +95,6 @@ def nuspec(pkg, ver):
         "framework": chosen[0].get("targetFramework", "") if chosen else "",
         "project_url": (meta.findtext(p("projectUrl"), default="", namespaces=ns) or ""),
     }
-
-
-def tfm_key(tfm):
-    """Order target frameworks newest last: net10.0 after net8.0 (string order gets this wrong), netX after
-    netcoreapp after netstandard after .NET Framework."""
-    t = tfm.lower().lstrip(".")
-    nums = tuple(int(x) for x in re.findall(r"\d+", t))
-    if t.startswith("netstandard"):
-        return (1, nums)
-    if t.startswith("netcoreapp"):
-        return (2, nums)
-    if t.startswith("netframework") or re.match(r"net\d{2,3}$", t) or re.match(r"net4", t):
-        return (0, nums)
-    if t.startswith("net"):
-        return (3, nums)
-    return (-1, nums)
-
-
-RELEASE_LIKE = re.compile(r"^(release|releases|stable)(/|$)|^(release|releases)[-/]?v?\d|^v?\d+\.\d+(\.\d+)?$")
-
-
-def branch_head(url, branch):
-    """(commit, 'date subject') of a branch head, fetched shallow into a temporary repository."""
-    _, heads = ls_remote(url)
-    commit = heads.get(branch, "")
-    if not commit:
-        return "", "", sorted(h for h in heads if RELEASE_LIKE.search(h))
-    with tempfile.TemporaryDirectory(prefix="branch-") as d:
-        run(["git", "init", "-q", d])
-        run(["git", "-C", d, "fetch", "-q", "--depth", "1", url, commit], timeout=600)
-        line = run(["git", "-C", d, "log", "-1", "--format=%cs %s", commit]).stdout.strip()
-    return commit, line, sorted(h for h in heads if RELEASE_LIKE.search(h))
 
 
 def min_version(rng):
@@ -172,7 +135,6 @@ def main():
     ap.add_argument("--version")
     ap.add_argument("--prerelease", action="store_true")
     ap.add_argument("--docs", action="append", default=[])
-    ap.add_argument("--branch-source", action="append", default=[], metavar="KEY=URL@BRANCH")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     out = Path(a.out)
@@ -284,27 +246,9 @@ def main():
             entry["kind"] = "git"
         docs.append(entry)
 
-    branch_sources = {}
-    for spec in a.branch_source:
-        m = re.match(r"^([\w./-]+)=(.+)@([^@]+)$", spec)
-        if not m:
-            sys.exit(f"--branch-source {spec!r}: write KEY=URL@BRANCH, e.g. samples=https://github.com/org/samples@main")
-        key, url, branch = m.group(1), norm_repo(m.group(2)), m.group(3)
-        hosts.add(urlsplit(url).hostname)
-        commit, line, release_like = branch_head(url, branch)
-        if not commit:
-            notes.append(f"{key}: {url} has no branch {branch!r}. NEEDS CONFIRMATION; release-like branches: {', '.join(release_like) or 'none'}")
-            continue
-        tags, _ = ls_remote(url)
-        branch_sources[key] = {"url": url, "branch": branch, "commit": commit, "head": line, "tags": len(tags),
-                               "release_like": release_like}
-        notes.append(f"{key}: pinned to {branch} head {commit[:7]} ({line}). NEEDS CONFIRMATION: is {branch} the branch that "
-                     f"matches {version}? The repository has {len(tags)} tag(s); release-like branches: {', '.join(release_like[-8:]) or 'none'}")
-
     found = {"name": a.name, "date": dt.date.today().isoformat(), "anchor_package": anchor, "version": version,
              "newer_versions": sorted(newer_pre, key=vkey), "packages": packages, "sources": sources,
-             "dependencies": deps, "dependency_repos": by_repo, "docs": docs, "branch_sources": branch_sources,
-             "hosts": sorted(h for h in hosts if h),
+             "dependencies": deps, "dependency_repos": by_repo, "docs": docs, "hosts": sorted(h for h in hosts if h),
              "notes": notes}
     (out / "discovery.json").write_text(json.dumps(found, indent=2), encoding="utf-8")
 
@@ -324,12 +268,6 @@ def main():
     for d, i in sorted(deps.items(), key=lambda kv: (kv[1].get("platform", False), kv[1].get("repo", ""), kv[0])):
         md.append(f"| {d}{' (platform)' if i.get('platform') else ''} | {i.get('version', '')} | {i.get('repo', '')} | "
                   f"`{i.get('tag', '')}` | `{i.get('commit', '')[:7]}` | {i.get('how', '')} | {len(i['used_by'])} package(s) |")
-    if branch_sources:
-        md += ["", "## Branch-tracked sources (no release tags)", "",
-               "Pinned to the branch head's commit; the commit is what lessons teach, the branch is where it came from.", "",
-               "| Key | Repository | Branch | Commit | Head | Tags in repo |", "|---|---|---|---|---|---|"]
-        for k, b in branch_sources.items():
-            md.append(f"| {k} | {b['url']} | `{b['branch']}` | `{b['commit'][:7]}` | {b['head']} | {b['tags']} |")
     md += ["", "## Documentation", ""]
     for d in docs:
         md.append(f"- {d['url']} — kind `{d['kind']}`" + (f", {d.get('toc_items')} TOC links" if d.get("toc_items") else "") + (f" — {d['note']}" if d.get("note") else ""))
@@ -347,11 +285,8 @@ def main():
         "kit_version": "1", "course": {"id": key, "title": f"{a.name}", "technology": a.name, "language": "csharp"},
         "catalog": "catalog.md", "sources_root": "_sources",
         "freshness": {"kind": "nuget", "package": anchor, "pinned": version},
-        "sources": {key: {"kind": "git", "url": primary_repo, "role": "primary"},
-                    **{k: {"kind": "git", "url": b["url"], "role": "samples" if "sample" in k else "docs" if "doc" in k else "dependency"}
-                       for k, b in branch_sources.items()}},
-        "pin_sets": [{"name": version, "date": found["date"], "sources": {key: {"tag": tag, "commit": primary_commit[:7]},
-                      **{k: {"commit": b["commit"], "branch": b["branch"]} for k, b in branch_sources.items()}}}],
+        "sources": {key: {"kind": "git", "url": primary_repo, "role": "primary"}},
+        "pin_sets": [{"name": version, "date": found["date"], "sources": {key: {"tag": tag, "commit": primary_commit[:7]}}}],
         "docs": docs,
         "compile_check": {"sdk": "auto", "target_framework": "auto", "project_sdk": "Microsoft.NET.Sdk",
                           "packages": {p: i["version"] for p, i in sorted(packages.items())}, "nowarn": ["CS1998", "CS8321"]},

@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-from kit import KIT_VERSION, Course, git_state, read_norm
+from kit import KIT_VERSION, Course, read_norm
 
 
 def section(text, heading):
@@ -63,10 +63,6 @@ def main():
             pin_lines.append(f"  - `{key}` (files): `{src.get('dir', key)}`")
     fresh = cfg.get("freshness", {})
     threads = section(progress, "Open threads")
-    state = git_state(root)
-    history = (f"The course folder is a git repository; last commit `{state[0]}`"
-               + (f", with {state[1]} uncommitted path(s) (work in flight)" if state[1] else "") + "."
-               if state else "The course folder is not a git repository yet: ask me before running new_course.py --git-only.")
     out = f"""You are continuing a long-running course: "{cfg['course']['title']}". Lessons are delivered one at a time as Markdown files. The course's whole memory is in files on my computer; treat them as the source of truth and do not rely on anything else.
 
 Generated {dt.date.today().isoformat()} by make_handover.py (kit {KIT_VERSION}). State at that moment: {done} lesson(s) delivered; next is **{nxt}**.
@@ -104,7 +100,6 @@ Delivery order:
 - No web for the technology's content; the local mirrors are the sources. The package feed is the only exception.
 - Every pattern is taught where it appears, with the diagram levels of TUTOR.md section 9; `check_lesson.py` must pass before a lesson is delivered.
 - The deliverable is the lesson's `.md` file, complete in itself. Chat reply after each lesson: a short note only (coverage, new defects, what is next).
-- History: {history} `record_lesson.py` commits each recorded lesson; commit other work with `commit.py -m "..."` (TUTOR.md section 7). Never rewrite history; restore an earlier state only when I ask.
 """
     if threads:
         out += f"\n## 7. Open threads (from progress.md)\n{threads}\n"

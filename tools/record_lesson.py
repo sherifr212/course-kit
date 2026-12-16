@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record a finished lesson in the course memory (progress.md, glossary.md, catalog.md). Idempotent.
 
-  record_lesson.py <record.json> [--course DIR] [--no-commit]
+  record_lesson.py <record.json> [--course DIR]
 
 record.json (write it next to the lesson source, e.g. lesson-src/L03.record.json):
   {
@@ -20,9 +20,7 @@ What it does:
   - refuses unless progress.md "- Next:" names this lesson (one lesson per turn, in delivery order);
   - replaces "- Next: ..." with a completion line (date, counts from the check file) plus the new Next line;
   - appends the bullets under their sections, glossary rows to the table, and notes to catalog items;
-  - preserves each file's line endings; running it twice changes nothing;
-  - when the course is a git repository, commits the course as "<ID> <title>: lesson recorded" (lesson, source,
-    record, check file and memory files together), so the state after every lesson can be restored. --no-commit skips it.
+  - preserves each file's line endings; running it twice changes nothing.
 """
 import datetime as dt
 import hashlib
@@ -31,7 +29,7 @@ import re
 import sys
 from pathlib import Path
 
-from kit import Course, git_commit, git_repo, pop_course_arg, read_norm, write_preserving_eol
+from kit import Course, pop_course_arg, read_norm, write_preserving_eol
 
 
 def insert_under(text, heading, bullets, stamp):
@@ -52,8 +50,6 @@ def insert_under(text, heading, bullets, stamp):
 
 def main():
     argv = sys.argv[1:]
-    commit = "--no-commit" not in argv
-    argv = [x for x in argv if x != "--no-commit"]
     course = Course(pop_course_arg(argv))
     if len(argv) != 1:
         sys.exit(__doc__)
@@ -113,14 +109,6 @@ def main():
         end = m.end() + (nxt.start() if nxt else len(ct) - m.end())
         ct = ct[:end].rstrip("\n") + "\n" + note + "\n\n" + ct[end:]
     print(f"{cpath.name}:", "updated" if write_preserving_eol(cpath, ct) else "unchanged")
-    if commit and git_repo(course.root):
-        try:
-            sha = git_commit(course.root, f"{lid} {title}: lesson recorded")
-        except RuntimeError as e:
-            sys.exit(f"recorded, but the commit failed: {e}\nFix it, then: commit.py -m \"{lid} {title}: lesson recorded\"")
-        print(f"git: committed {sha}" if sha else "git: nothing to commit")
-    elif commit:
-        print("git: the course is not a git repository (new_course.py --git-only adds one)")
 
 
 if __name__ == "__main__":

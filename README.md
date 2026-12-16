@@ -18,8 +18,6 @@ any lesson is written.
 | Start a course | Paste `prompts/NEW-COURSE.md` into a new conversation, with the five values filled in |
 | Get the next lesson | Say "Continue" |
 | Move to a fresh conversation | Say "handover", then paste what you get into the new conversation |
-| Save the course's state now | `python tools/commit.py -m "Course: <what>" --course <folder>` (lessons commit themselves) |
-| Go back to an earlier state | Ask; the course folder is a git repository (TUTOR.md §7, "The course's history") |
 | Check the kit works on this machine | `python tools/selftest.py` |
 | Change a rule for all courses | Edit `TUTOR.md`; add a line to `CHANGELOG.md` |
 | Change a rule for one course | Edit that course's `COURSE.md` |
@@ -33,7 +31,7 @@ The kit folder can live anywhere; you name its path when you start a course and 
 | `TUTOR.md` | Standing rules: sources, pedagogy, code policy, Phase 0, the per-lesson pipeline, and the patterns, options-object and diagram requirements |
 | `LESSONS-LEARNED.md` | Every problem met so far, its fix, and what now prevents it |
 | `prompts/NEW-COURSE.md` | The prompt that starts a course |
-| `templates/` | The files a new course starts from, an annotated `course.example.json`, and `course.polyglot.example.json` for a framework with polyglot samples |
+| `templates/` | The files a new course starts from, and an annotated `course.example.json` |
 | `tools/` | The scripts below. Python 3.9+, standard library only, Windows/macOS/Linux |
 | `CHANGELOG.md`, `VERSION` | Kit history |
 
@@ -44,21 +42,19 @@ run without arguments.
 
 | Tool | Purpose |
 |---|---|
-| `new_course.py` | Create a course folder from the templates, as a git repository with a first commit (`--git-only` adds git to an older course) |
-| `commit.py` | Commit the course folder's state (after each Phase 0 step, or any change outside a lesson) |
-| `discover.py` | Find packages, the version to teach, commit-verified tags, and dependencies; pin untagged samples and docs repositories to a branch's head commit; writes the plan drafts |
+| `new_course.py` | Create a course folder from the templates |
+| `discover.py` | Find packages, the version to teach, commit-verified tags, and dependencies; writes the plan drafts |
 | `fetch_learn_docs.py` | Mirror a Microsoft Learn docset as Markdown, filtered to one language; resumable |
-| `stage.py` | Clone the pinned sources and check their working trees out at the pins, produce generated sources (e.g. a CLI-generated SDK), mirror docs, build the compile-check project and every language profile, prove a build |
-| `preflight.py` | Start-of-turn check: tools and their versions, hosts, sources and their working trees, generated sources, compile profiles, files, whether a newer release exists, and (as a note) whether a tracked branch moved |
-| `scan_inventory.py` | Scan the sources (C# and the other languages of a polyglot course) for builders, decorators, options objects, environment configuration, telemetry, endpoints and other constructs, and list every sample with its languages, as raw material for the catalog |
+| `stage.py` | Clone the pinned sources and check their working trees out at the pins, mirror docs, generate the compile-check project, prove a build |
+| `preflight.py` | Start-of-turn check: tools, hosts, sources and their working trees, files, and whether a newer release exists |
+| `scan_inventory.py` | Scan the source for builders, decorators, options objects and other constructs, as raw material for the catalog |
 | `new_lesson.py` | Write a lesson's source skeleton from the syllabus, catalog and pins, with `@@TODO` where the tutor writes |
 | `lesson_quotes.py` | Expand `@@QUOTE` markers (refusing unfinished or malformed sources) and verify every quoted block and line reference against the pinned source, including that each citation's sentence names a member found in the cited lines |
-| `compile_check.py` | Build (and optionally run) each illustrative snippet against the pinned packages, with a profile per language or project kind |
-| `lang/pycheck.py` | The Python profiles' check: the snippet parses and every import resolves |
-| `coverage_check.py` | Check a lesson against the catalog items assigned to it, the syllabus duties against the catalog, and that every sample is taught or skipped with a reason (`--units` lists them) |
+| `compile_check.py` | Build (and optionally run) each illustrative snippet against the pinned packages |
+| `coverage_check.py` | Check a lesson against the catalog items assigned to it, and the syllabus duties against the catalog |
 | `check_diagrams.py` | Lint every Mermaid diagram and render it with the Mermaid CLI |
 | `check_lesson.py` | Run all checks on a lesson (structure, Practice numbering, template parts of owned items, quotes, compile, coverage, diagrams) and record the result |
-| `record_lesson.py` | Update progress, glossary and catalog after a checked lesson, and commit it |
+| `record_lesson.py` | Update progress, glossary and catalog after a checked lesson |
 | `make_handover.py` | Generate the prompt for a fresh conversation, on request |
 | `selftest.py` | Offline test of the kit against a small generated fixture |
 
@@ -75,8 +71,7 @@ the tools stop and say what to allow or install.
   `course.json` by hand from the repository's tags.
 - Quote verification needs the source. A closed-source library can still be taught from its docs mirror, but its
   behaviour claims can't be checked against code.
-- The compile check covers any language through profiles (C# built in; Python, JavaScript, TypeScript, Go and Java
-  shown in `course.polyglot.example.json`); each profile needs its toolchain where the tools run. The inventory scan
-  reads C# in depth and the other languages for the conventions that cross language boundaries.
+- The compile check and the inventory scan are written for C#. Another language needs its own versions of
+  `compile_check.py` and `scan_inventory.py`; the rest of the kit is language-neutral.
 - Diagrams are Mermaid blocks inside the lesson's Markdown. They display as pictures only in a viewer that renders
   Mermaid (VS Code with a Mermaid extension, GitHub, Obsidian, and similar).

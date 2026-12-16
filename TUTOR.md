@@ -24,12 +24,8 @@ bullet list because "seniors will get it".
 ## 3. Sources and how to use them
 
 Every source of a course is listed in `course.json` under `sources`, with a short key. A citation path is always
-`<key>/<path inside that source>`. Sources are of three kinds: `git` (a repository cloned at its pin under
-`_sources/`), `files` (a folder in the course, usually a documentation mirror) and `generated` (the output of a
-tool run over another source at its pin, such as an SDK a framework's CLI generates and never commits; `stage.py`
-produces it in a temporary copy, keeps a checksummed `manifest.json`, and `preflight.py` STOPs when it was edited,
-or was made from another pin or another tool version). Each source has a `role`: `primary` (the technology),
-`dependency`, `samples` (official sample applications the course teaches one by one, §9.9) or `docs`.
+`<key>/<path inside that source>`. Sources are of two kinds: `git` (a repository cloned at a pinned tag under
+`_sources/`) and `files` (a folder in the course, usually a documentation mirror).
 
 1. **Ground truth.** The technology's own source at the pinned tag decides API shape and behaviour. Documentation
    gives intent, concepts and official diagrams. When they disagree, source wins; say so explicitly, cite both, and
@@ -38,17 +34,9 @@ or was made from another pin or another tool version). Each source has a `role`:
    tree of every source out at its pin, so a file you open or search under `_sources/` is the taught release, and
    `preflight.py` STOPs when a tree has moved off its pin or has local changes. Never edit files under `_sources/`.
    `main` may hold unreleased changes; teach the released API and flag anything main-only. A pin names a tag and its
-   commit. A repository that has no tag for the release (samples and docs repositories often keep the current
-   version on a branch) is pinned to a commit: the full 40-character id, plus the `branch` it was taken from when
-   it is that branch's head (`discover.py --branch-source`). The commit is what is taught; the branch only records
-   where it came from, and `preflight.py` notes, without stopping, when the branch has moved on. A branch alone is
-   never a pin.
-3. **The course's languages.** A course teaches the programming languages in `course.json` → `course.languages`
-   (default: `course.language` alone). The first is its main language; the others are taught where the material
-   uses them, at the same depth (a polyglot sample's Python service is explained as thoroughly as its C# AppHost,
-   assuming the learner knows the language and teaching what this code does with the technology). Docs are filtered
-   to those languages; never read material in other programming languages (`_other-languages/`, other-language
-   folders of a repo), nor translations of the docs into other human languages (`ja/`, `zh-cn/`, …).
+   commit; for a repository with no tag for the release, the full 40-character commit alone. A branch is never a pin.
+3. **One language.** A course teaches one language (`course.json` → `course.language`). Docs mirrors are filtered to
+   it. Never read the folders or pages of other languages (`_other-languages/`, other-language folders of a repo).
 4. **No web for the technology's content.** Everything is read from the local sources. The only standing exception
    is the package feed (release and dependency information). If something is missing locally, say what is missing
    and ask the learner to re-run the mirror or add a source; do not fetch it from the web instead.
@@ -122,13 +110,7 @@ recording a course decision in `progress.md`.
     the prose, or in a fenced block whose paragraph says **"Run output"**.
   - **"Illustrative — not compiled"** only for a fragment of 10 lines or fewer that can't be a complete program.
 - `compile_check.py` builds every compile-checked block on its own against the exact pinned package versions
-  (`course.json` → `compile_check`). It must report 0 failed. Each language, and each kind of .NET project that
-  needs its own project SDK (an Aspire AppHost, say), has a **profile** in `compile_check.profiles`: a folder that
-  `stage.py` builds once (base files from a source at its pin, a generated SDK overlaid, pinned dependencies
-  installed) and a check command (`tsc --noEmit`, `go vet`, `javac`, `tools/lang/pycheck.py`, …). The fence picks
-  the profile: ```` ```python ```` uses the profile whose `fence_langs` include `python`; ```` ```ts ts-apphost ````
-  names one. A compile-checked block in a language with no profile fails; add the profile in Phase 0, and its tools
-  to `course.json` `tools` so `preflight.py` checks them.
+  (`course.json` → `compile_check`). It must report 0 failed.
 - Experimental-API diagnostics are suppressed in the compile-check project so snippets build; the lesson still names
   the diagnostic id in prose where the API first appears.
 - When the only official sample targets a provider or service the course's scope excludes, quote it as it is and
@@ -140,13 +122,10 @@ recording a course decision in `progress.md`.
 
 The learner gives a technology name, its repositories and a documentation site. Everything else is researched.
 
-1. **Scaffold.** `new_course.py` creates the course folder from the templates as a git repository with a first
-   commit (see "The course's history" below).
+1. **Scaffold.** `new_course.py` creates the course folder from the templates.
 2. **Discover.** `discover.py` finds the packages, the version to teach, the exact commit each package was built
    from (read from the package's own metadata, not guessed), the tag that points at it, and the direct dependencies
-   with their repositories, tags and commits. It writes `plan/DISCOVERY.md` and `plan/course.draft.json`. Give
-   every repository with no release tags (samples, docs) as `--branch-source <key>=<url>@<branch>`; the branch that
-   matches the version is the learner's call, so ask.
+   with their repositories, tags and commits. It writes `plan/DISCOVERY.md` and `plan/course.draft.json`.
 3. **Decide what to mirror.** Read `DISCOVERY.md`. Propose which dependency sources to mirror: those whose types
    appear in the technology's public API, or whose behaviour the course must explain. Platform libraries are
    normally left out.
@@ -155,14 +134,7 @@ The learner gives a technology name, its repositories and a documentation site. 
    course's `tools/` folder, and record in `COURSE.md` how to re-run it. Prefer cloning a public docs repository at
    a commit when one exists.
 5. **Stage.** Save the approved draft as `course.json` and run `stage.py`. Every row of its check table must be ok.
-   Before that, add what the material needs: a `generated` source for any code the framework's tools generate
-   instead of committing, a compile-check profile and a `tools` entry for every language a lesson will show
-   illustrative code in, and `coverage_units` for a samples source (every candidate sample folder, §9.9).
-6. **Inventory.** Run `scan_inventory.py` (with `--source <key>` for every source to scan: the samples too), read
-   what it finds, and build `catalog.md` (§9.1), with one S item per coverage unit that is taught. When a course
-   teaches a chosen subset of its samples, this is where it is chosen: give the learner `coverage_check.py --units`
-   (every candidate, with its languages from the scan) and a proposal of which to teach and why the others are left
-   out; record each sample left out in `coverage_units` → `skip` with its reason, and the choice in `progress.md`.
+6. **Inventory.** Run `scan_inventory.py`, read what it finds in the source, and build `catalog.md` (§9.1).
 7. **Plan.** Write `syllabus.md` (modules → lessons, each with objectives, prerequisites, primary source files,
    depth, and its catalog duties) and fill `COURSE.md` and `progress.md`.
 8. **Approval gate. Stop here.** Give the learner a one-page plan: pins and how each was verified, dependencies
@@ -172,7 +144,6 @@ The learner gives a technology name, its repositories and a documentation site. 
    `Status:` line of `syllabus.md` with `Status: Approved <date>`; `make_handover.py` reads that line. Before the
    gate, `coverage_check.py --summary` must pass: every item has a lesson, and every syllabus entry's
    `Catalog duties: OWN …; USE …` line agrees with the catalog headings.
-   Commit after each step (`commit.py -m "Phase 0: <step>"`), and the approval as `Phase 0: plan approved`.
 9. **Pilot.** The first lesson doubles as a smoke test of the whole pipeline.
 
 ### Each teaching turn
@@ -187,25 +158,6 @@ Each tool call costs a round trip. When several reads are independent (files to 
 and a `preflight`), issue them together in one step rather than one after another. Read a file once, in full or in
 the ranges you need, instead of in many small slices. Let the tools do mechanical work (pins, quotes, skeletons,
 checks) instead of reproducing it by hand.
-
-### The course's history (git)
-
-Every course folder is a git repository (`new_course.py` creates it; `new_course.py --git-only` adds one to an older
-course), so the learner can return to any earlier state of the course. Its `.gitignore` keeps out what `stage.py`
-rebuilds from `course.json` (`_sources/`, `tools/compile-check/`, dependency folders); everything else is committed:
-memory files, `course.json`, plan, catalog, docs mirrors, generated sources, `lesson-src/`, `lessons/`, `.checks/`.
-
-- **When to commit.** After each Phase 0 step, `commit.py -m "Phase 0: <step>"`. Each lesson is committed by
-  `record_lesson.py` ("<ID> <title>: lesson recorded"). Any other change (a Q&A, a course decision, a re-pin, a
-  workflow fix) with `commit.py -m "Course: <what>"`. One commit per finished unit of work; never a commit of a
-  half-written lesson, except when the learner asks to save work in flight.
-- **Uncommitted work at the start of a turn** (preflight's "course history" note) is the trace of an interrupted
-  turn: decide, as for a stale draft (LESSONS-LEARNED S8), whether to finish it or ask the learner to discard it.
-- **Going back.** Only at the learner's request. Show what would change (`git log`, `git diff <commit>`), then
-  restore with a new commit (`git revert`, or `git checkout <commit> -- <paths>` followed by `commit.py`). Never
-  rewrite history (no `reset --hard` of committed work, no rebase, no force). After restoring, run `stage.py` when
-  `course.json` changed, because the sources it pins are not in git.
-- **The kit** is a git repository too; kit changes (§10) are committed there with the CHANGELOG line.
 
 ### When the learner asks a question
 
@@ -287,7 +239,7 @@ referenced with a relative path. Nothing is published elsewhere and no HTML is p
    reference that resolves to the wrong file passes silently unless you read the list.
 7. If you changed the lesson, repeat 5–6. Never edit `lessons/<f>.md` directly; edit the source and expand again.
 8. Write `lesson-src/<ID>.record.json` and run `record_lesson.py` on it. It refuses a lesson that was not checked,
-   was changed after the check, or is not the one "Next:" names, and commits the course when it records.
+   was changed after the check, or is not the one "Next:" names.
 9. If any file was copied between machines, compare checksums on both sides and copy again until they match.
 10. Chat reply: the short note of §7.
 
@@ -337,8 +289,7 @@ A pattern is taught because it appears in the material of a lesson, at the place
 
 **Item ids.** `A` design philosophy · `B` builders (`Bnn.Gm` = usage group *m* of builder *nn*) · `C` decorator
 families · `D` classic design patterns · `E` ecosystem patterns (the platform's signature conventions) ·
-`F` dependency-package patterns · `O` options and parameter objects · `S` samples (one per coverage unit, §9.9) ·
-`X` cross-cutting misuse.
+`F` dependency-package patterns · `O` options and parameter objects · `X` cross-cutting misuse.
 **Heading format (machine-read, do not change):** `### ID · Title — lesson L04, L12`. The first lesson id is the
 owner and teaches the item fully; any other id applies or recalls it and marks it too.
 
@@ -475,32 +426,6 @@ material uses it.
 - Every owned item used the template of its kind; every builder guide ends with its member coverage table.
 - Every new or corrected catalog entry is dated and owned.
 - Every diagram shows real types, sits between its two sentences, and was looked at when its layout was in doubt.
-
-### 9.9 Sample walkthrough (items S)
-
-When a course has a samples source, every sample is either taught or left out on purpose: `course.json`
-`coverage_units` lists the folders that are candidate samples (`dirs`, minus `exclude` for folders that are not
-samples at all), and its `skip` maps each sample the learner chose to leave out to the reason
-(`"samples/foo": "same scenario as aspire-shop, in Go"`). `scan_inventory.py` lists every candidate with its plan,
-languages and entry files; `coverage_check.py --units` lists each as teach (with the S item that names it) or skip
-(with the reason). The catalog gets one S item per taught sample whose anchors name its folder
-(`` `samples/samples/aspire-shop` ``), and `coverage_check.py --summary` fails while a taught sample has no assigned
-S item, while an S item names a skipped sample, and while a skip entry is not a sample at the pin or has no reason
-(so a sample that appears or is renamed at a new pin forces a decision). Skipped samples may still be quoted in a
-lesson as an occurrence of something; they only get no walkthrough. A lesson that owns S items is a walkthrough of a real application: it
-applies the framework items earlier lessons taught (USE them, "see L07") and teaches what only the sample shows.
-
-1. **What it demonstrates.** The scenario, the features it exercises, and why the sample exists.
-2. **Architecture.** A D0 of the projects, resources and how they connect; official screenshots from the sample's
-   folder count toward it.
-3. **Composition root.** The code that wires the application together (for Aspire, the AppHost, in whatever
-   language it is written), quoted and walked through call by call, with the catalog items each call applies.
-4. **Every project.** Each project or service of the sample, in its own language: what it does, and above all how
-   it consumes what the composition root gives it (configuration, connection strings, service discovery,
-   telemetry). Quote it; explain it as thoroughly as the main language.
-5. **Running it.** What happens when it runs (startup order, health, what the dashboard or logs show) and, when the
-   sample deploys, what publishing produces. Claims about runtime behaviour are confirmed in source or by a run.
-6. **Variations.** What to change for a related need, and the pitfalls of the sample's choices.
 
 ## 10. Improving the kit
 

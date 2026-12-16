@@ -3,14 +3,10 @@
 
   preflight.py [--course DIR] [--no-network]
 
-Checks the commands (python, git, dotnet, mmdc, and every tool in course.json "tools" with its version), every host
-in course.json "hosts", the pinned sources (present, at the pinned commit, working tree clean), every generated
-source (made from the current pin and tool version, unedited), every compile-check profile (built, its tools
-present) and the course's memory files. Prints a table.
+Checks the commands (python, git, dotnet, node, mmdc), every host in course.json "hosts", the pinned sources
+(present, at the pinned commit) and the course's memory files. Prints a table.
 Exit 0: everything is ready. Exit 2: STOP — at least one item needs the learner (a missing tool, a host that is not
 allowed, a folder that is not connected). The rule is to report the table and wait, never to work around it.
-Rows marked "note" don't stop: uncommitted work in the course's git repository, and a branch-tracked source whose branch has new commits since its pin is a note
-(new commits are not taught until an upgrade lesson re-pins, TUTOR.md §8.4).
 """
 import json
 import socket
@@ -19,14 +15,12 @@ import sys
 import urllib.error
 import urllib.request
 
-from kit import (Course, find_cmd, find_tool, generated_problems, git_state, pin_ref, pin_rev, pop_course_arg, run,
-                 tool_version, version_tuple, working_tree)
+from kit import Course, find_tool, pin_ref, pin_rev, pop_course_arg, run, working_tree
 
 rows = []
 
 
 def row(name, ok, detail, fix=""):
-    """ok is True, False (STOP) or "note" (reported, does not stop)."""
     rows.append((name, ok, detail, fix))
 
 
@@ -51,16 +45,8 @@ def main():
     row("python", sys.version_info >= (3, 9), sys.version.split()[0], "install Python 3.9 or newer")
     git = find_tool("git")
     row("git", bool(git), git or "missing", "install git")
-    state = git_state(course.root) if git else None
-    if state is None:
-        row("course history", "note", "the course folder is not a git repository",
-            "add one with new_course.py --git-only --course <course> (TUTOR.md §7, \"The course's history\")")
-    else:
-        last, dirty = state
-        row("course history", True if not dirty else "note", f"last commit {last}" + (f"; {dirty} uncommitted path(s)" if dirty else ""),
-            "uncommitted work: finish it and commit (commit.py or record_lesson.py), or ask the learner before discarding it")
     cc = cfg.get("compile_check")
-    if cc and (cc.get("packages") is not None or cc.get("sdk")):
+    if cc:
         dotnet = find_tool("dotnet", cc.get("dotnet_candidates", ["/tmp/dotnet/dotnet"]))
         sdks = run([dotnet, "--list-sdks"]).stdout if dotnet else ""
         major = str(cc.get("sdk", "")).split(".")[0] + "."
@@ -91,8 +77,8 @@ def main():
                 else:
                     row(f"working tree {key}", head == got, f"at the pin {got[:7]}" if head == got else f"at {head[:7]}, not the pin {got[:7]}",
                         "run stage.py (it checks the working tree out at the pin)")
-        elif src["kind"] != "generated":
-            base = course.files_base(key)
+        else:
+            base = (course.root / src.get("dir", key)) if src.get("in_course", True) else course.source_dir(key)
             row(f"files {key}", base.exists() and any(base.iterdir()), str(base), "run stage.py, or connect the folder")
     fresh = cfg.get("freshness") or {}
     if fresh.get("kind") == "nuget" and "--no-network" not in argv:
@@ -111,46 +97,11 @@ def main():
                 f"a newer release exists ({', '.join(newer[-3:])}): tell the learner and wait (TUTOR.md, re-pinning)")
         except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
             row(f"freshness {fresh.get('package')}", False, f"could not check: {e}", "allow api.nuget.org")
-    for name, spec in cfg.get("tools", {}).items():
-        v = tool_version(spec["cmd"])
-        ok = v is not None
-        detail = v or "missing"
-        if ok and spec.get("expect") and spec["expect"] not in v:
-            ok, detail = False, f"'{v}', the course pins {spec['expect']}"
-        if ok and spec.get("min") and version_tuple(v) < version_tuple(spec["min"]):
-            ok, detail = False, f"'{v}', the course needs {spec['min']} or newer"
-        row(f"tool {name}", ok, detail, spec.get("fix", f"install {name}" + (f" {spec.get('expect') or spec.get('min')}" if spec.get('expect') or spec.get('min') else "")))
-    for key, src in course.sources.items():
-        if src["kind"] == "generated":
-            probs = generated_problems(course, key)
-            row(f"generated {key}", not probs, "; ".join(probs) or f"from {src['from']}, unedited", "run stage.py (it regenerates)")
-    for name, prof in (cfg.get("compile_check") or {}).get("profiles", {}).items():
-        missing = [t for t in prof.get("tools", []) if not find_cmd(t)]
-        built = (course.root / "tools" / "compile-check" / name / (".profile.json" if prof.get("kind", "command") != "dotnet" else "CompileCheck.csproj")).exists()
-        row(f"compile profile {name}", not missing and built,
-            f"missing {', '.join(missing)}" if missing else ("built" if built else "not built"),
-            f"install {', '.join(missing)}" if missing else "run stage.py")
-    if "--no-network" not in argv:
-        for key, src in course.sources.items():
-            pin = course.pins["sources"].get(key, {})
-            if src["kind"] == "git" and pin.get("branch"):
-                r = run(["git", "ls-remote", src["url"], f"refs/heads/{pin['branch']}"], timeout=60)
-                head = r.stdout.split()[0] if r.returncode == 0 and r.stdout.strip() else ""
-                if not head:
-                    row(f"branch {key}", False, f"cannot read {pin['branch']} of {src['url']}", "allow git access to the host, then retry")
-                elif head.startswith(pin.get("commit", "")[:12]):
-                    row(f"branch {key}", True, f"{pin['branch']} is still at the pin {head[:7]}")
-                else:
-                    row(f"branch {key}", "note", f"{pin['branch']} has moved on to {head[:7]}; lessons teach the pin {pin.get('commit', '')[:7]}",
-                        "nothing to do now; tell the learner if they want an upgrade lesson (TUTOR.md §8.4)")
     for f in ("course.json", "COURSE.md", "syllabus.md", "progress.md", "glossary.md", cfg.get("catalog", "catalog.md")):
         row(f"file {f}", (course.root / f).exists(), "", "restore the file; it is part of the course memory")
     print("---- preflight ----")
     for name, ok, detail, _ in rows:
-        print(f"{name:<34} {'note' if ok == 'note' else 'ok' if ok else 'STOP'}  {detail}")
-    for name, ok, _, fix in rows:
-        if ok == "note":
-            print(f"\nnote: {name}: {fix}")
+        print(f"{name:<34} {'ok' if ok else 'STOP'}  {detail}")
     bad = [(n, f) for n, ok, _, f in rows if not ok]
     if bad:
         print("\n==== STOP: the learner must act ====")
